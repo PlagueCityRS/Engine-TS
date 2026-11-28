@@ -1,10 +1,12 @@
 import { WebSocket, WebSocketServer } from 'ws';
 
-import { db, toDbDate } from '#/db/query.js';
-import { SessionLog } from '#/engine/entity/tracking/SessionLog.js';
+// import { db, toDbDate } from '#/db/query.js';
+import { SessionLog as Log } from '#/engine/entity/tracking/SessionLog.js';
 import { WealthTransactionEvent } from '#/engine/entity/tracking/WealthEvent.js';
 import Environment from '#/util/Environment.js';
 import { printInfo } from '#/util/Logger.js';
+import { dbService } from '#/db/DatabaseService.js';
+import { InputReport, SessionLog, SessionWealth } from '#/db/schema/SchemaExports.js';
 
 export default class LoggerServer {
     private server: WebSocketServer;
@@ -24,64 +26,127 @@ export default class LoggerServer {
                         case 'session_log': {
                             const { logs } = msg;
 
-                            const schemaLogs = logs.map((x: SessionLog) => ({
-                                session_uuid: x.session_uuid,
-                                timestamp: toDbDate(x.timestamp),
-                                coord: x.coord,
-                                event: x.event,
-                                event_type: x.event_type
-                            }));
+                            const em = dbService.fork();
 
-                            await db.insertInto('session_log').values(schemaLogs).execute();
+                            const schemaLogs = logs.map((x: Log) => {
+                                const log = new SessionLog();
+                                log.session_uuid = x.session_uuid;
+                                log.timestamp = new Date(x.timestamp);
+                                log.coord = x.coord;
+                                log.event = x.event;
+                                log.event_type = x.event_type;
+
+                                return log;
+                            });
+
+                            await em.insertMany(SessionLog, schemaLogs);
+
+                            // const schemaLogs = logs.map((x: SessionLog) => ({
+                            //     session_uuid: x.session_uuid,
+                            //     timestamp: toDbDate(x.timestamp),
+                            //     coord: x.coord,
+                            //     event: x.event,
+                            //     event_type: x.event_type
+                            // }));
+
+                            // await db.insertInto('session_log').values(schemaLogs).execute();
                             break;
                         }
                         case 'wealth_event': {
                             const { events } = msg;
 
-                            const schemaEvents = events.map((x: WealthTransactionEvent) => ({
-                                session_uuid: x.session_uuid,
-                                timestamp: toDbDate(x.timestamp),
-                                coord: x.coord,
-                                event_type: x.event_type,
+                            const em = dbService.fork();
 
-                                account_items: JSON.stringify(x.account_items),
-                                account_value: x.account_value,
+                            const schemaEvents = events.map((x: WealthTransactionEvent) => {
+                                const event = new SessionWealth();
+                                event.session_uuid = x.session_uuid;
+                                event.timestamp = new Date(x.timestamp);
+                                event.coord = x.coord;
+                                event.event_type = x.event_type;
 
-                                recipient_session: x.recipient_session,
-                                recipient_items: x.recipient_items ? JSON.stringify(x.recipient_items) : null,
-                                recipient_value: x.recipient_value
-                            }));
+                                event.character_items = JSON.stringify(x.account_items);
+                                event.character_value = x.account_value;
 
-                            await db.insertInto('session_wealth').values(schemaEvents).execute();
+                                // event.recipient_session = x.recipient_session;
+                                event.recipient_items = x.recipient_items ? JSON.stringify(x.recipient_items) : null;
+                                event.recipient_value = x.recipient_value === undefined ? null : x.recipient_value;
+
+                                return event;
+                            });
+
+                            await em.insertMany(SessionWealth, schemaEvents);
+
+                            // const schemaEvents = events.map((x: WealthTransactionEvent) => ({
+                            //     session_uuid: x.session_uuid,
+                            //     timestamp: toDbDate(x.timestamp),
+                            //     coord: x.coord,
+                            //     event_type: x.event_type,
+
+                            //     account_items: JSON.stringify(x.account_items),
+                            //     account_value: x.account_value,
+
+                            //     recipient_session: x.recipient_session,
+                            //     recipient_items: x.recipient_items ? JSON.stringify(x.recipient_items) : null,
+                            //     recipient_value: x.recipient_value
+                            // }));
+
+                            // await db.insertInto('session_wealth').values(schemaEvents).execute();
                             break;
                         }
                         case 'report': {
-                            const { session_uuid, timestamp, coord, offender, reason } = msg;
+                            // const { world, profile, username, session_uuid, timestamp, coord, offender, reason, moderatorMute } = msg;
 
-                            await db
-                                .insertInto('report')
-                                .values({
-                                    session_uuid,
-                                    timestamp: toDbDate(timestamp),
-                                    coord,
-                                    offender,
-                                    reason
-                                })
-                                .execute();
+                            // const em = dbService.fork();
+
+                            // const character = await em.findOneOrFail(Character, { username });
+
+                            // em.create(OffenceReport, {
+                            //     datetime: new Date(timestamp),
+                            //     pModMute: moderatorMute,
+                            //     reporter: character,
+                            //     // offender: ???
+                            //     profile,
+                            //     world,
+                            //     // locX: ???,
+                            //     // locY: ???,
+                            //     // locZ: ???,
+                            //     reason
+                            // });
+
+                            // await db
+                            //     .insertInto('report')
+                            //     .values({
+                            //         session_uuid,
+                            //         timestamp: toDbDate(timestamp),
+                            //         coord,
+                            //         offender,
+                            //         reason
+                            //     })
+                            //     .execute();
 
                             break;
                         }
                         case 'input_track': {
                             const { session_uuid, timestamp, buf } = msg;
 
-                            await db
-                                .insertInto('input_report')
-                                .values({
-                                    session_uuid,
-                                    timestamp: toDbDate(timestamp),
-                                    data: Buffer.from(buf, 'base64')
-                                })
-                                .execute();
+                            const em = dbService.fork();
+
+                            em.create(InputReport, {
+                                session_uuid,
+                                timestamp: new Date(timestamp),
+                                data: Buffer.from(buf, 'base64')
+                            });
+
+                            await em.flush();
+
+                            // await db
+                            //     .insertInto('input_report')
+                            //     .values({
+                            //         session_uuid,
+                            //         timestamp: toDbDate(timestamp),
+                            //         data: Buffer.from(buf, 'base64')
+                            //     })
+                            //     .execute();
                             break;
                         }
                     }

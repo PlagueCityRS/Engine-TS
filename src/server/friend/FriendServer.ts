@@ -1,12 +1,14 @@
 import { WebSocket, WebSocketServer } from 'ws';
 
-import { db, toDbDate } from '#/db/query.js';
+// import { db, toDbDate } from '#/db/query.js';
 import { FriendServerRepository } from '#/server/friend/FriendServerRepository.js';
 import InternalClient from '#/server/InternalClient.js';
 import { ChatModePrivate } from '#/engine/entity/ChatModes.js';
 import Environment from '#/util/Environment.js';
 import { fromBase37, toBase37 } from '#/util/JString.js';
 import { printInfo } from '#/util/Logger.js';
+import { dbService } from '#/db/DatabaseService.js';
+import { Character, PrivateChat, PublicChat } from '#/db/schema/SchemaExports.js';
 
 /**
  * client -> server opcodes for friends server
@@ -267,34 +269,60 @@ export class FriendServer {
                         const targetUsername37 = BigInt(message.targetUsername37);
                         const { staffLvl, pmId, chat } = message;
 
-                        const from = await db.selectFrom('account').selectAll().where('username', '=', fromBase37(username37)).executeTakeFirstOrThrow();
-                        const to = await db.selectFrom('account').selectAll().where('username', '=', fromBase37(targetUsername37)).executeTakeFirstOrThrow();
+                        const em = dbService.fork();
 
-                        await db
-                            .insertInto('private_chat')
-                            .values({
-                                account_id: from.id,
-                                profile: message.profile,
-                                to_account_id: to.id,
-                                timestamp: toDbDate(Date.now()),
-                                coord: message.coord,
-                                message: chat
-                            })
-                            .execute();
+                        const from = await em.findOneOrFail(Character, { username: fromBase37(username37) });
+                        const to = await em.findOneOrFail(Character, { username: fromBase37(targetUsername37) });
+
+                        em.create(PrivateChat, {
+                            character: from,
+                            profile: message.profile,
+                            recipient: to,
+                            timestamp: new Date(),
+                            coord: message.coord,
+                            message: chat
+                        });
+
+                        await em.flush();
+                        // const from = await db.selectFrom('account').selectAll().where('username', '=', fromBase37(username37)).executeTakeFirstOrThrow();
+                        // const to = await db.selectFrom('account').selectAll().where('username', '=', fromBase37(targetUsername37)).executeTakeFirstOrThrow();
+
+                        // await db
+                        //     .insertInto('private_chat')
+                        //     .values({
+                        //         account_id: from.id,
+                        //         profile: message.profile,
+                        //         to_account_id: to.id,
+                        //         timestamp: toDbDate(Date.now()),
+                        //         coord: message.coord,
+                        //         message: chat
+                        //     })
+                        //     .execute();
 
                         await this.sendPrivateMessage(username37, staffLvl, pmId, targetUsername37, chat);
                     } else if (type === FriendsClientOpcodes.PUBLIC_CHAT_LOG) {
                         const { nodeTime, session_uuid, coord, chat } = message;
 
-                        await db
-                            .insertInto('public_chat')
-                            .values({
-                                session_uuid,
-                                timestamp: toDbDate(nodeTime),
-                                coord,
-                                message: chat
-                            })
-                            .execute();
+                        const em = dbService.fork();
+
+                        em.create(PublicChat, {
+                            session_uuid,
+                            timestamp: new Date(nodeTime),
+                            coord,
+                            message: chat
+                        });
+
+                        await em.flush();
+
+                        // await db
+                        //     .insertInto('public_chat')
+                        //     .values({
+                        //         session_uuid,
+                        //         timestamp: toDbDate(nodeTime),
+                        //         coord,
+                        //         message: chat
+                        //     })
+                        //     .execute();
                     } else if (type === FriendsClientOpcodes.RELAY_MUTE) {
                         const { nodeId, username, muted_until } = message;
 

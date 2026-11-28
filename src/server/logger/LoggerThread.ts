@@ -44,8 +44,8 @@ async function handleRequests(_parentPort: ParentPort, msg: any) {
         }
         case 'report': {
             if (Environment.logger.enabled) {
-                const { session_uuid, coord, offender, reason } = msg;
-                await client.report(session_uuid, coord, offender, reason);
+                const { username, session_uuid, coord, offender, reason, moderatorMute } = msg;
+                await client.report(username, session_uuid, coord, offender, reason, moderatorMute);
             }
             break;
         }

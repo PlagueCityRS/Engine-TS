@@ -2443,7 +2443,7 @@ class World {
         });
     }
 
-    notifyPlayerReport(player: Player, offender: string, reason: ReportAbuseReason) {
+    notifyPlayerReport(player: Player, offender: string, reason: ReportAbuseReason, moderatorMute: boolean) {
         if (reason === ReportAbuseReason.MACROING || reason === ReportAbuseReason.BUG_ABUSE) {
             const offenderPlayer = this.getPlayerByUsername(offender);
             if (offenderPlayer) {
@@ -2453,10 +2453,12 @@ class World {
         }
         this.loggerThread.postMessage({
             type: 'report',
+            username: player.username,
             session_uuid: player.session,
             coord: player.coord,
             offender,
-            reason
+            reason,
+            moderatorMute
         });
     }
 
