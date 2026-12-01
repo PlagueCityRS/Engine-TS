@@ -6,7 +6,7 @@ import { WealthTransactionEvent } from '#/engine/entity/tracking/WealthEvent.js'
 import Environment from '#/util/Environment.js';
 import { printInfo } from '#/util/Logger.js';
 import { dbService } from '#/db/DatabaseService.js';
-import { InputReport, SessionLog, SessionWealth } from '#/db/schema/SchemaExports.js';
+import { Character, InputReport, OffenceReport, SessionLog, SessionWealth } from '#/db/schema/SchemaExports.js';
 
 export default class LoggerServer {
     private server: WebSocketServer;
@@ -67,7 +67,7 @@ export default class LoggerServer {
                                 event.character_items = JSON.stringify(x.account_items);
                                 event.character_value = x.account_value;
 
-                                // event.recipient_session = x.recipient_session;
+                                event.recipient_session = x.recipient_session === undefined ? null : x.recipient_session;
                                 event.recipient_items = x.recipient_items ? JSON.stringify(x.recipient_items) : null;
                                 event.recipient_value = x.recipient_value === undefined ? null : x.recipient_value;
 
@@ -94,24 +94,26 @@ export default class LoggerServer {
                             break;
                         }
                         case 'report': {
-                            // const { world, profile, username, session_uuid, timestamp, coord, offender, reason, moderatorMute } = msg;
+                            const { world, profile, username, session_uuid, timestamp, coord, offender, reason, moderatorMute } = msg;
 
-                            // const em = dbService.fork();
+                            const em = dbService.fork();
 
-                            // const character = await em.findOneOrFail(Character, { username });
+                            const character = await em.findOneOrFail(Character, { username });
 
-                            // em.create(OffenceReport, {
-                            //     datetime: new Date(timestamp),
-                            //     pModMute: moderatorMute,
-                            //     reporter: character,
-                            //     // offender: ???
-                            //     profile,
-                            //     world,
-                            //     // locX: ???,
-                            //     // locY: ???,
-                            //     // locZ: ???,
-                            //     reason
-                            // });
+                            em.create(OffenceReport, {
+                                datetime: new Date(timestamp),
+                                pModMute: moderatorMute,
+                                reporter: character,
+                                reported: offender,
+                                profile,
+                                uuid: session_uuid,
+                                world,
+                                coord,
+                                reason,
+                                reviewed: false
+                            });
+
+                            await em.flush();
 
                             // await db
                             //     .insertInto('report')
