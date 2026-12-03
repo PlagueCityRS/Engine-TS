@@ -161,4 +161,8 @@ export default class LoggerServer {
             socket.on('error', () => {});
         });
     }
+
+    async start() {
+        await dbService.init();
+    }
 }

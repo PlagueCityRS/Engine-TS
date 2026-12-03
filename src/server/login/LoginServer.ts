@@ -228,7 +228,7 @@ export default class LoginServer {
     private server: WebSocketServer;
     private loginRequests: Set<string> = new Set();
 
-    rejectLoginForSafety(s: WebSocket, replyTo: number) {
+    private rejectLoginForSafety(s: WebSocket, replyTo: number) {
         // Send opcode 7 ('Please try again') if something has gone wrong
         // during login attempt, which may be resolved by simply retrying.
         s.send(
@@ -239,7 +239,7 @@ export default class LoginServer {
         );
     }
 
-    async wouldResetSaveFile(newSaveBytes: Buffer, profile: string, username: string) {
+    private async wouldResetSaveFile(newSaveBytes: Buffer, profile: string, username: string) {
         // check whether `save`, if saved to disk, would have reset `username`'s progress.
         // it does this by checking whether the player's tick count has gone backwards.
         if (!fs.existsSync(`data/players/${profile}/${username}.sav`)) {
@@ -811,5 +811,9 @@ export default class LoginServer {
             s.on('close', () => {});
             s.on('error', () => {});
         });
+    }
+
+    async start() {
+        await dbService.init();
     }
 }
