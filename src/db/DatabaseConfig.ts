@@ -23,6 +23,7 @@ export const config: Partial<Options<AbstractSqlDriver>> = {
         path: `src/db/schema/migrations/${sqLite ? 'sqlite' : 'mysql'}`,
         pathTs: `src/db/schema/migrations/${sqLite ? 'sqlite' : 'mysql'}`,
         tableName: 'mikro_orm_migrations',
+        snapshotName: 'snapshot',
         transactional: true
     },
     schemaGenerator: {
