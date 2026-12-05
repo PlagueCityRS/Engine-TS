@@ -1,30 +1,20 @@
 <div align="center">
-    <h1>Lost City - November 23, 2004</h1>
+    <h1>Plague City - December 25, 2005</h1>
 </div>
-
-> [!NOTE]
-> Learn about our history and ethos on our forum: https://lostcity.rs/t/faq-what-is-lost-city/16
 
 Reverse-engineered engine code designed to accurately simulate the cycle behaviors of early RS2. Contains the necessary data tools and compatible network protocol.
 
-Game data is in the [Content](https://github.com/LostCityRS/Content) repository.
+Game data is in the [Content](https://github.com/PlagueCityRS/Content) repository.
 
 The project organizes historical versions into branches. You will need matching engine and content branches together to run the project.
 
-## Getting Started
-
-> [!IMPORTANT]
-> If you run into issues, please see our [common issues](#common-issues).
-
-The [Server](https://github.com/LostCityRS/Server) repository will simplify setup for most users. Download that repository and follow the instructions there.
-
 ### Manual Setup
 
-In absence of the [Server](https://github.com/LostCityRS/Server) scripts, download the specific engine and content repositories/branches you desire and extract them to the same parent folder.
+Download the specific engine and content repositories/branches you desire and extract them to the same parent folder.
 
 ```sh
-git clone https://github.com/LostCityRS/Engine-TS -b 274 --single-branch engine
-git clone https://github.com/LostCityRS/Content -b 274 --single-branch content
+git clone https://github.com/PlagueCityRS/Engine-TS -b 349-main --single-branch engine
+git clone https://github.com/PlagueCityRS/Content -b 349-main --single-branch content
 cd engine
 npm start
 ```
@@ -36,9 +26,9 @@ This page reads and writes `data/config/world.json` through the management serve
 
 ### Client
 
-[Client-Java](https://github.com/LostCityRS/Client-Java) is available for all versions. This is a research project to decompile and understand the original code. It has minor fixes for OS and Java compatibility.
+[Client-Java](https://github.com/PlagueCityRS/Client-Java) is available for all versions. This is a research project to decompile and understand the original code. It has minor fixes for OS and Java compatibility.
 
-[Client-TS](https://github.com/LostCityRS/Client-TS) may be available depending on the version. This is a human-driven port of the original code to modern browsers. This gets prebuilt and included in this repository if available.
+[Client-TS](https://github.com/PlagueCityRS/Client-TS) may be available depending on the version. This is a human-driven port of the original code to modern browsers. This gets prebuilt and included in this repository if available.
 
 You can use the original obfuscated compiled applet from this time period with these arguments: `java -cp runescape.jar client 10 0 highmem members 32`  
 Be aware it may have compatibility issues (that are addressed in the Client-Java repository).
