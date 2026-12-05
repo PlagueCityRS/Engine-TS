@@ -70,7 +70,7 @@ import UpdateFriendList from '#/network/game/server/model/UpdateFriendList.js';
 import UpdateIgnoreList from '#/network/game/server/model/UpdateIgnoreList.js';
 import UpdateRebootTimer from '#/network/game/server/model/UpdateRebootTimer.js';
 import ClientSocket from '#/server/ClientSocket.js';
-import { FriendsServerOpcodes } from '#/server/friend/FriendServer.js';
+import { FriendsServerOpcodes } from '#/server/friend/FriendOpCodes.js';
 import { FriendThreadMessage } from '#/server/friend/FriendThread.js';
 import { LoggerEventType } from '#/server/logger/LoggerEventType.js';
 import { filteredEventTypes, groupedEventTypes } from '#/server/logger/WealthEventType.js';
@@ -2443,7 +2443,7 @@ class World {
         });
     }
 
-    notifyPlayerReport(player: Player, offender: string, reason: ReportAbuseReason) {
+    notifyPlayerReport(player: Player, offender: string, reason: ReportAbuseReason, moderatorMute: boolean) {
         if (reason === ReportAbuseReason.MACROING || reason === ReportAbuseReason.BUG_ABUSE) {
             const offenderPlayer = this.getPlayerByUsername(offender);
             if (offenderPlayer) {
@@ -2453,10 +2453,12 @@ class World {
         }
         this.loggerThread.postMessage({
             type: 'report',
+            username: player.username,
             session_uuid: player.session,
             coord: player.coord,
             offender,
-            reason
+            reason,
+            moderatorMute
         });
     }
 

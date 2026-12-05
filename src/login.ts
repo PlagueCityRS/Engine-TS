@@ -1,3 +1,4 @@
 import LoginServer from '#/server/login/LoginServer.js';
 
-new LoginServer();
+const server = new LoginServer();
+await server.start();

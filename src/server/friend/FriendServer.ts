@@ -1,57 +1,14 @@
 import { WebSocket, WebSocketServer } from 'ws';
 
-import { db, toDbDate } from '#/db/query.js';
+// import { db, toDbDate } from '#/db/query.js';
 import { FriendServerRepository } from '#/server/friend/FriendServerRepository.js';
-import InternalClient from '#/server/InternalClient.js';
 import { ChatModePrivate } from '#/engine/entity/ChatModes.js';
 import Environment from '#/util/Environment.js';
-import { fromBase37, toBase37 } from '#/util/JString.js';
+import { fromBase37 } from '#/util/JString.js';
 import { printInfo } from '#/util/Logger.js';
-
-/**
- * client -> server opcodes for friends server
- */
-export const enum FriendsClientOpcodes {
-    WORLD_CONNECT,
-    FRIENDLIST_ADD,
-    FRIENDLIST_DEL,
-    IGNORELIST_ADD,
-    IGNORELIST_DEL,
-    PLAYER_LOGIN,
-    PLAYER_LOGOUT,
-    PLAYER_CHAT_SETMODE,
-    PRIVATE_MESSAGE,
-    PUBLIC_CHAT_LOG,
-    // temporarily in the friend server (it has a constant connection established)
-    RELAY_MUTE,
-    RELAY_KICK,
-    RELAY_SHUTDOWN,
-    RELAY_BROADCAST,
-    RELAY_TRACK,
-    RELAY_RELOAD,
-    RELAY_CLEARLOGINS,
-    RELAY_CLEARLOGOUTS,
-    RELAY_QUEUESCRIPT
-}
-
-/**
- * server -> client opcodes for friends server
- */
-export const enum FriendsServerOpcodes {
-    UPDATE_FRIENDLIST,
-    UPDATE_IGNORELIST,
-    PRIVATE_MESSAGE,
-    // temporarily in the friend server
-    RELAY_MUTE,
-    RELAY_KICK,
-    RELAY_SHUTDOWN,
-    RELAY_BROADCAST,
-    RELAY_TRACK,
-    RELAY_RELOAD,
-    RELAY_CLEARLOGINS,
-    RELAY_CLEARLOGOUTS,
-    RELAY_QUEUESCRIPT
-}
+import { dbService } from '#/db/DatabaseService.js';
+import { Character, PrivateChat, PublicChat } from '#/db/schema/SchemaExports.js';
+import { FriendsClientOpcodes, FriendsServerOpcodes } from '#/server/friend/FriendOpCodes.js';
 
 // TODO make this configurable (or at least source it from somewhere common)
 const WORLD_PLAYER_LIMIT = 2000;
@@ -59,7 +16,7 @@ const WORLD_PLAYER_LIMIT = 2000;
 /**
  * TODO refactor, this class shares a lot with the other servers
  */
-export class FriendServer {
+export default class FriendServer {
     private server: WebSocketServer;
 
     private profile: string = Environment.node.profile;
@@ -267,34 +224,60 @@ export class FriendServer {
                         const targetUsername37 = BigInt(message.targetUsername37);
                         const { staffLvl, pmId, chat } = message;
 
-                        const from = await db.selectFrom('account').selectAll().where('username', '=', fromBase37(username37)).executeTakeFirstOrThrow();
-                        const to = await db.selectFrom('account').selectAll().where('username', '=', fromBase37(targetUsername37)).executeTakeFirstOrThrow();
+                        const em = dbService.fork();
 
-                        await db
-                            .insertInto('private_chat')
-                            .values({
-                                account_id: from.id,
-                                profile: message.profile,
-                                to_account_id: to.id,
-                                timestamp: toDbDate(Date.now()),
-                                coord: message.coord,
-                                message: chat
-                            })
-                            .execute();
+                        const from = await em.findOneOrFail(Character, { username: fromBase37(username37) });
+                        const to = await em.findOneOrFail(Character, { username: fromBase37(targetUsername37) });
+
+                        em.create(PrivateChat, {
+                            character: from,
+                            profile: message.profile,
+                            recipient: to,
+                            timestamp: new Date(),
+                            coord: message.coord,
+                            message: chat
+                        });
+
+                        await em.flush();
+                        // const from = await db.selectFrom('account').selectAll().where('username', '=', fromBase37(username37)).executeTakeFirstOrThrow();
+                        // const to = await db.selectFrom('account').selectAll().where('username', '=', fromBase37(targetUsername37)).executeTakeFirstOrThrow();
+
+                        // await db
+                        //     .insertInto('private_chat')
+                        //     .values({
+                        //         account_id: from.id,
+                        //         profile: message.profile,
+                        //         to_account_id: to.id,
+                        //         timestamp: toDbDate(Date.now()),
+                        //         coord: message.coord,
+                        //         message: chat
+                        //     })
+                        //     .execute();
 
                         await this.sendPrivateMessage(username37, staffLvl, pmId, targetUsername37, chat);
                     } else if (type === FriendsClientOpcodes.PUBLIC_CHAT_LOG) {
                         const { nodeTime, session_uuid, coord, chat } = message;
 
-                        await db
-                            .insertInto('public_chat')
-                            .values({
-                                session_uuid,
-                                timestamp: toDbDate(nodeTime),
-                                coord,
-                                message: chat
-                            })
-                            .execute();
+                        const em = dbService.fork();
+
+                        em.create(PublicChat, {
+                            session_uuid,
+                            timestamp: new Date(nodeTime),
+                            coord,
+                            message: chat
+                        });
+
+                        await em.flush();
+
+                        // await db
+                        //     .insertInto('public_chat')
+                        //     .values({
+                        //         session_uuid,
+                        //         timestamp: toDbDate(nodeTime),
+                        //         coord,
+                        //         message: chat
+                        //     })
+                        //     .execute();
                     } else if (type === FriendsClientOpcodes.RELAY_MUTE) {
                         const { nodeId, username, muted_until } = message;
 
@@ -407,7 +390,9 @@ export class FriendServer {
         });
     }
 
-    async start() {}
+    async start() {
+        await dbService.init();
+    }
 
     private async initializeWorld(world: number, socket: WebSocket) {
         if (this.socketByWorld[world]) {
@@ -491,196 +476,6 @@ export class FriendServer {
                 targetUsername37: target.toString(),
                 staffLvl,
                 pmId,
-                chat
-            })
-        );
-    }
-}
-
-export class FriendClient extends InternalClient {
-    nodeId: number = 0;
-    profile: string;
-
-    constructor(nodeId: number) {
-        super(Environment.friend.host, Environment.friend.port);
-
-        this.nodeId = nodeId;
-        this.profile = Environment.node.profile;
-    }
-
-    public async worldConnect() {
-        await this.connect();
-
-        if (!this.ws || !this.wsr || !this.wsr.checkIfWsLive()) {
-            return;
-        }
-
-        this.ws.send(
-            JSON.stringify({
-                type: FriendsClientOpcodes.WORLD_CONNECT,
-                world: this.nodeId,
-                profile: this.profile
-            })
-        );
-    }
-
-    public async playerLogin(username: string, privateChat: number, staffLvl: number) {
-        await this.connect();
-
-        if (!this.ws || !this.wsr || !this.wsr.checkIfWsLive()) {
-            return;
-        }
-
-        this.ws.send(
-            JSON.stringify({
-                type: FriendsClientOpcodes.PLAYER_LOGIN,
-                world: this.nodeId,
-                username37: toBase37(username).toString(),
-                privateChat,
-                staffLvl
-            })
-        );
-    }
-
-    public async playerLogout(username: string) {
-        await this.connect();
-
-        if (!this.ws || !this.wsr || !this.wsr.checkIfWsLive()) {
-            return;
-        }
-
-        this.ws.send(
-            JSON.stringify({
-                type: FriendsClientOpcodes.PLAYER_LOGOUT,
-                world: this.nodeId,
-                username37: toBase37(username).toString()
-            })
-        );
-    }
-
-    public async playerFriendslistAdd(username: string, target: bigint) {
-        await this.connect();
-
-        if (!this.ws || !this.wsr || !this.wsr.checkIfWsLive()) {
-            return;
-        }
-
-        this.ws.send(
-            JSON.stringify({
-                type: FriendsClientOpcodes.FRIENDLIST_ADD,
-                world: this.nodeId,
-                username37: toBase37(username).toString(),
-                targetUsername37: target.toString()
-            })
-        );
-    }
-
-    public async playerFriendslistRemove(username: string, target: bigint) {
-        await this.connect();
-
-        if (!this.ws || !this.wsr || !this.wsr.checkIfWsLive()) {
-            return;
-        }
-
-        this.ws.send(
-            JSON.stringify({
-                type: FriendsClientOpcodes.FRIENDLIST_DEL,
-                world: this.nodeId,
-                username37: toBase37(username).toString(),
-                targetUsername37: target.toString()
-            })
-        );
-    }
-
-    public async playerIgnorelistAdd(username: string, target: bigint) {
-        await this.connect();
-
-        if (!this.ws || !this.wsr || !this.wsr.checkIfWsLive()) {
-            return;
-        }
-
-        this.ws.send(
-            JSON.stringify({
-                type: FriendsClientOpcodes.IGNORELIST_ADD,
-                world: this.nodeId,
-                username37: toBase37(username).toString(),
-                targetUsername37: target.toString()
-            })
-        );
-    }
-
-    public async playerIgnorelistRemove(username: string, target: bigint) {
-        await this.connect();
-
-        if (!this.ws || !this.wsr || !this.wsr.checkIfWsLive()) {
-            return;
-        }
-
-        this.ws.send(
-            JSON.stringify({
-                type: FriendsClientOpcodes.IGNORELIST_DEL,
-                world: this.nodeId,
-                username37: toBase37(username).toString(),
-                targetUsername37: target.toString()
-            })
-        );
-    }
-
-    public async playerChatSetMode(username: string, privateChatMode: ChatModePrivate) {
-        await this.connect();
-
-        if (!this.ws || !this.wsr || !this.wsr.checkIfWsLive()) {
-            return;
-        }
-
-        this.ws.send(
-            JSON.stringify({
-                type: FriendsClientOpcodes.PLAYER_CHAT_SETMODE,
-                world: this.nodeId,
-                username37: toBase37(username).toString(),
-                privateChat: privateChatMode
-            })
-        );
-    }
-
-    public async privateMessage(username: string, staffLvl: number, pmId: number, target: bigint, chat: string, coord: number) {
-        await this.connect();
-
-        if (!this.ws || !this.wsr || !this.wsr.checkIfWsLive()) {
-            return;
-        }
-
-        this.ws.send(
-            JSON.stringify({
-                type: FriendsClientOpcodes.PRIVATE_MESSAGE,
-                world: this.nodeId,
-                profile: this.profile,
-                nodeTime: Date.now(),
-                username37: toBase37(username).toString(),
-                targetUsername37: target.toString(),
-                staffLvl,
-                pmId,
-                chat,
-                coord
-            })
-        );
-    }
-
-    async publicMessage(session_uuid: string, coord: number, chat: string) {
-        await this.connect();
-
-        if (!this.ws || !this.wsr || !this.wsr.checkIfWsLive()) {
-            return;
-        }
-
-        this.ws.send(
-            JSON.stringify({
-                type: FriendsClientOpcodes.PUBLIC_CHAT_LOG,
-                nodeId: this.nodeId,
-                profile: this.profile,
-                nodeTime: Date.now(),
-                session_uuid,
-                coord,
                 chat
             })
         );

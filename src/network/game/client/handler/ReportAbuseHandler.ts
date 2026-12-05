@@ -16,12 +16,13 @@ export default class ReportAbuseHandler extends ClientGameMessageHandler<ReportA
             return false;
         }
 
-        if (message.moderatorMute && player.staffModLevel > 0 && Environment.node.production) {
+        const moderatorMute = message.moderatorMute && player.staffModLevel > 0 && Environment.node.production;
+        if (moderatorMute) {
             // 2 day mute
             World.notifyPlayerMute(player.username, fromBase37(message.offender), Date.now() + 172800000);
         }
 
-        World.notifyPlayerReport(player, fromBase37(message.offender), message.reason);
+        World.notifyPlayerReport(player, fromBase37(message.offender), message.reason, moderatorMute);
         player.messageGame('Thank-you, your abuse report has been received');
         player.reportAbuseProtect = true;
         return true;

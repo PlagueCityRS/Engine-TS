@@ -36,6 +36,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Checkout submodules
+        run: git submodule update --init --force --checkout --depth=1 --remote
+
       - name: Run Singleworld Migrations
         run: |
           set -e

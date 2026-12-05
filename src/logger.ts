@@ -1,3 +1,4 @@
 import LoggerServer from '#/server/logger/LoggerServer.js';
 
-new LoggerServer();
+const server = new LoggerServer();
+await server.start();
