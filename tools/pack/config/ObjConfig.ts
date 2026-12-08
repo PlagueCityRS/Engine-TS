@@ -439,10 +439,16 @@ export function packObjConfigs(configs: Map<string, ConfigLine[]>, modelFlags: n
             }
 
             // reverse-lookup the certificate (so the server can find it quicker)
-            const cert = ObjPack.getByName('cert_' + debugname);
+            const certName = 'cert_' + debugname;
+            const cert = ObjPack.getByName(certName);
             if (cert !== -1) {
-                server.p1(97);
-                server.p2(cert);
+                const certConfig = configs.get(certName);
+                const isRealCert = !certConfig || certConfig.some(line => line.key === 'certtemplate');
+
+                if (isRealCert) {
+                    server.p1(97);
+                    server.p2(cert);
+                }
             }
 
             if (recol_s.length > 0) {
