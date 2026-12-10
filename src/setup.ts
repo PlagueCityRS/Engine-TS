@@ -1,6 +1,5 @@
 import { spawn } from 'child_process';
 import http, { type IncomingMessage, type ServerResponse } from 'http';
-import path from 'path';
 import { Readable } from 'stream';
 import type { ReadableStream as NodeReadableStream } from 'stream/web';
 
@@ -8,9 +7,11 @@ import ejs from 'ejs';
 import { register } from 'prom-client';
 
 import Environment from '#/util/Environment.js';
-import { createDefaultWorldConfig, getDatabaseUrl, loadWorldConfig, normalizeWorldConfig, saveWorldConfig } from '#/util/WorldConfig.js';
+import { createDefaultWorldConfig, loadWorldConfig, normalizeWorldConfig, saveWorldConfig } from '#/util/WorldConfig.js';
 import { printInfo } from '#/util/Logger.js';
 import kleur from 'kleur';
+import { createMikroOrmConfig } from '#/db/DatabaseConfig.js';
+import { MikroORM } from '@mikro-orm/core';
 
 type NodeRequestInit = RequestInit & {
     duplex?: 'half';
@@ -45,57 +46,20 @@ function getProcessMemorySnapshot() {
     };
 }
 
-function tailLines(value: string, count: number): string {
-    const lines = value.trim().split(/\r?\n/).filter(Boolean);
-    return lines.slice(Math.max(0, lines.length - count)).join('\n');
-}
-
-async function runProcess(command: string, args: string[], env: NodeJS.ProcessEnv = process.env): Promise<{ code: number; output: string }> {
-    return await new Promise((resolve, reject) => {
-        const child = spawn(command, args, {
-            cwd: process.cwd(),
-            env,
-            stdio: ['ignore', 'pipe', 'pipe']
-        });
-
-        let output = '';
-
-        child.stdout.on('data', data => {
-            output += data.toString();
-        });
-
-        child.stderr.on('data', data => {
-            output += data.toString();
-        });
-
-        child.on('error', reject);
-        child.on('close', code => resolve({ code: code ?? -1, output }));
-    });
-}
-
 async function runSetupMigration(backend: string): Promise<void> {
-    const config = loadWorldConfig();
-    const schema = backend === 'sqlite' ? 'prisma/singleworld/schema.prisma' : 'prisma/multiworld/schema.prisma';
-    const prismaCli = path.join(process.cwd(), 'node_modules', 'prisma', 'build', 'index.js');
-    const command = process.execPath;
-    const args = [prismaCli, 'migrate', 'deploy', '--schema', schema];
-    let env = process.env;
-    if (backend !== 'sqlite') {
-        env = {
-            ...process.env,
-            DATABASE_URL: getDatabaseUrl(config)
-        };
+    const ormConfig = createMikroOrmConfig();
+
+    printInfo(`Running ${backend === 'sqlite' ? 'sqlite' : 'mysql'} migrations...`);
+
+    const orm = await MikroORM.init(ormConfig);
+    try {
+        await orm.schema.ensureDatabase();
+
+        const applied = await orm.migrator.up();
+        printInfo(applied.length > 0 ? `Applied ${applied.length} migration(s). Database ready!` : 'Database already up to date!');
+    } finally {
+        await orm.close(true);
     }
-
-    printInfo(`Running ${backend === 'sqlite' ? 'sqlite:migrate' : 'db:migrate'}...`);
-    const result = await runProcess(command, args, env);
-
-    if (result.code !== 0) {
-        const tail = tailLines(result.output, 40);
-        throw new Error(`Migration failed (${command} ${args.join(' ')}).\n${tail || 'No output.'}`);
-    }
-
-    printInfo('Database ready!');
 }
 
 async function handleManagementRequest(req: Request): Promise<Response> {
