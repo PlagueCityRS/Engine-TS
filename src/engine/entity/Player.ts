@@ -1915,6 +1915,11 @@ export default class Player extends PathingEntity {
             return;
         }
 
+        // Ignore giving XP to members skills on a F2P world.
+        if (!Environment.node.members && !PlayerStatFree[stat]) {
+            return;
+        }
+
         const multi = allowMulti ? Environment.node.xpRate : 1;
         this.stats[stat] += xp * multi;
 
