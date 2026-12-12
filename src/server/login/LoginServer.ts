@@ -487,7 +487,7 @@ export default class LoginServer {
                                     );
                                 }
                                 return;
-                            } else if (character.clogin !== undefined && character.clogin.loggedIn !== 0) {
+                            } else if (character.clogin !== undefined && character.clogin !== null && character.clogin.loggedIn !== 0) {
                                 // already logged in elsewhere
                                 s.send(
                                     JSON.stringify({
