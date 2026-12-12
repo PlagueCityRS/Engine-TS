@@ -13,9 +13,11 @@
   "scripts": {
     "build": "tsx tools/pack/Build.ts",
     "clean": "tsx tools/pack/Clean.ts",
-    "db:migrate": "tsx tools/server/prisma-multi.ts migrate deploy",
-    "db:reset": "tsx tools/server/prisma-multi.ts migrate reset --force",
-    "db:schema": "tsx tools/server/prisma-multi.ts migrate dev",
+    "db:migrate:create": "mikro-orm migration:create",
+    "db:migrate:up": "mikro-orm migration:up",
+    "db:migrate:down": "mikro-orm migration:down",
+    "db:migrate:reset": "mikro-orm migration:fresh",
+    "updatesubmodules": "git submodule update --init --force --checkout --depth=1 --remote",
     "dev": "tsx watch src/app.ts",
     "friend": "tsx src/friend.ts",
     "lint": "eslint --no-warn-ignored src tools",
@@ -23,11 +25,8 @@
     "login": "tsx src/login.ts",
     "prepare": "husky",
     "quickstart": "tsx src/app.ts",
-    "setup": "npm install && tsx src/setup.ts",
-    "sqlite:migrate": "prisma migrate deploy --schema prisma/singleworld/schema.prisma",
-    "sqlite:reset": "prisma migrate reset --force --schema prisma/singleworld/schema.prisma",
-    "sqlite:schema": "prisma migrate dev --schema prisma/singleworld/schema.prisma",
-    "start": "npm install && tsx src/app.ts"
+    "setup": "npm run updatesubmodules && npm install && tsx src/setup.ts",
+    "start": "npm run updatesubmodules && npm install && tsx src/app.ts"
   },
   "lint-staged": {
     "*.{js,ts}": [
@@ -43,6 +42,12 @@
     "@jimp/js-png": "1.6.1",
     "@jimp/plugin-quantize": "1.6.1",
     "@lostcityrs/runescript": "0.9.7",
+    "@mikro-orm/core": "^7.2.5",
+    "@mikro-orm/decorators": "^7.2.5",
+    "@mikro-orm/migrations": "^7.2.5",
+    "@mikro-orm/mysql": "^7.2.5",
+    "@mikro-orm/reflection": "^7.2.5",
+    "@mikro-orm/sqlite": "^7.2.5",
     "bcrypt-ts": "9.0.2",
     "ejs": "6.0.1",
     "fastify": "5.11.3",
@@ -57,6 +62,7 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@mikro-orm/cli": "^7.2.5",
     "@types/ejs": "3.1.5",
     "@types/node": "^24",
     "@types/node-forge": "1.3.14",
@@ -66,12 +72,17 @@
     "husky": "9.1.7",
     "lint-staged": "17.3.0",
     "prettier": "3.9.6",
-    "prisma": "6.19.3",
-    "prisma-kysely": "2.3.0",
     "tsx": "4.23.12",
     "typescript-eslint": "8.67.0"
   },
   "peerDependencies": {
     "typescript": "^5"
+  },
+  "mikro-orm": {
+    "configPaths": [
+      "./src/db/DatabaseConfig.ts"
+    ],
+    "preferTs": true,
+    "tsLoader": "tsx"
   }
 }

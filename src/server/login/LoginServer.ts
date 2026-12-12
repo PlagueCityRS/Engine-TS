@@ -4,7 +4,7 @@ import fsp from 'fs/promises';
 import * as bcrypt from 'bcrypt-ts';
 import { WebSocket, WebSocketServer } from 'ws';
 
-import { db, toDbDate } from '#/db/query.js';
+// import { db, toDbDate } from '#/db/query.js';
 import Player from '#/engine/entity/Player.js';
 import { PlayerLoading } from '#/engine/entity/PlayerLoading.js';
 import { PlayerStatEnabled } from '#/engine/entity/PlayerStat.js';
@@ -14,20 +14,22 @@ import { toSafeName } from '#/util/JString.js';
 import { printInfo } from '#/util/Logger.js';
 import { startManagementWeb } from '#/web.js';
 import InvType from '#/cache/config/InvType.js';
+import { dbService } from '#/db/DatabaseService.js';
+import { Character, HiscoreLarge, Hiscore, CharacterLogin, IpBan, Session } from '#/db/schema/SchemaExports.js';
 
-async function updateHiscores(account: { id: number; staffmodlevel: number; banned_until: string | null } | undefined, player: Player, profile: string) {
-    if (!account) return;
+async function updateHiscores(character: Character | null, player: Player, profile: string) {
+    if (!character) return;
 
-    if (account.staffmodlevel > 1) {
+    if (character.staffmodlevel > 1) {
         return;
     }
 
-    if (account.banned_until !== null && new Date(account.banned_until) >= new Date()) {
+    if (character.bannedUntil && character.bannedUntil >= new Date()) {
         return;
     }
 
-    const insert = [];
-    const update = [];
+    // const insert = [];
+    // const update = [];
 
     let totalXp = 0;
     let totalLevel = 0;
@@ -40,77 +42,193 @@ async function updateHiscores(account: { id: number; staffmodlevel: number; bann
         totalLevel += player.baseLevels[i];
     }
 
-    const existing = await db.selectFrom('hiscore_large').select('type').select('value').where('account_id', '=', account.id).where('type', '=', 0).where('profile', '=', profile).executeTakeFirst();
-    if (existing && existing.value !== totalXp) {
-        await db
-            .updateTable('hiscore_large')
-            .set({
-                type: 0,
-                level: totalLevel,
-                value: totalXp,
-                date: toDbDate(new Date())
-            })
-            .where('account_id', '=', account.id)
-            .where('type', '=', 0)
-            .where('profile', '=', profile)
-            .execute();
-    } else if (!existing) {
-        await db
-            .insertInto('hiscore_large')
-            .values({
-                account_id: account.id,
+    const em = dbService.fork();
+
+    await em.transactional(async tx => {
+        const existing = await tx.findOne(HiscoreLarge, {
+            character,
+            profile,
+            type: 0
+        });
+
+        if (!existing) {
+            await tx.insert(HiscoreLarge, {
+                character,
                 profile,
                 type: 0,
                 level: totalLevel,
-                value: totalXp
-            })
-            .execute();
-    }
-
-    for (let stat = 0; stat < player.stats.length; stat++) {
-        if (!PlayerStatEnabled[stat]) {
-            continue;
+                value: totalXp,
+                date: new Date()
+            });
+            return;
         }
 
-        if (player.baseLevels[stat] >= 15) {
-            const hiscoreType = stat + 1;
-
-            // todo: can we upsert in kysely?
-            const existing = await db.selectFrom('hiscore').select('type').select('value').where('account_id', '=', account.id).where('type', '=', hiscoreType).where('profile', '=', profile).executeTakeFirst();
-            if (existing && existing.value !== player.stats[stat]) {
-                update.push({
-                    type: hiscoreType,
-                    level: player.baseLevels[stat],
-                    value: player.stats[stat],
-                    date: toDbDate(new Date())
-                });
-            } else if (!existing) {
-                insert.push({
-                    account_id: account.id,
+        if (existing.value !== totalXp) {
+            await tx.nativeUpdate(
+                HiscoreLarge,
+                {
+                    character,
                     profile,
-                    type: hiscoreType,
-                    level: player.baseLevels[stat],
-                    value: player.stats[stat]
-                });
+                    type: 0
+                },
+                {
+                    level: totalLevel,
+                    value: totalXp,
+                    date: new Date()
+                }
+            );
+        }
+    });
+
+    await em.transactional(async txEm => {
+        const existingRows = await txEm.find(Hiscore, {
+            character,
+            profile
+        });
+
+        // Key by `type` so lookups inside the stat loop are O(1) instead of per-stat DB queries
+        const existingByType = new Map<number, Hiscore>();
+        for (const row of existingRows) {
+            existingByType.set(row.type, row);
+        }
+
+        const toInsert: Array<{
+            character: Character;
+            profile: string;
+            type: number;
+            level: number;
+            value: number;
+        }> = [];
+
+        const toUpdate: Array<{
+            type: number;
+            level: number;
+            value: number;
+            date: Date;
+        }> = [];
+
+        for (let stat = 0; stat < player.stats.length; stat++) {
+            if (!PlayerStatEnabled[stat]) {
+                continue;
+            }
+
+            if (player.baseLevels[stat] >= 15) {
+                const hiscoreType = stat + 1;
+                const nextLevel = player.baseLevels[stat];
+                const nextValue = player.stats[stat];
+                const existing = existingByType.get(hiscoreType);
+
+                if (!existing) {
+                    toInsert.push({
+                        character,
+                        profile,
+                        type: hiscoreType,
+                        level: nextLevel,
+                        value: nextValue
+                    });
+                } else if (existing.value !== nextValue) {
+                    toUpdate.push({
+                        type: hiscoreType,
+                        level: nextLevel,
+                        value: nextValue,
+                        date: new Date()
+                    });
+                }
             }
         }
-    }
 
-    if (insert.length > 0) {
-        await db.insertInto('hiscore').values(insert).execute();
-    }
+        if (toInsert.length > 0) {
+            await txEm.insertMany(Hiscore, toInsert);
+        }
 
-    // todo: batch update query?
-    for (let i = 0; i < update.length; i++) {
-        await db.updateTable('hiscore').set(update[i]).where('account_id', '=', account.id).where('type', '=', update[i].type).where('profile', '=', profile).execute();
-    }
+        for (const item of toUpdate) {
+            await txEm.nativeUpdate(
+                Hiscore,
+                {
+                    character,
+                    profile,
+                    type: item.type
+                },
+                {
+                    level: item.level,
+                    value: item.value,
+                    date: item.date
+                }
+            );
+        }
+    });
+
+    // const existing = await db.selectFrom('hiscore_large').select('type').select('value').where('account_id', '=', account.id).where('type', '=', 0).where('profile', '=', profile).executeTakeFirst();
+    // if (existing && existing.value !== totalXp) {
+    //     await db
+    //         .updateTable('hiscore_large')
+    //         .set({
+    //             type: 0,
+    //             level: totalLevel,
+    //             value: totalXp,
+    //             date: toDbDate(new Date())
+    //         })
+    //         .where('account_id', '=', account.id)
+    //         .where('type', '=', 0)
+    //         .where('profile', '=', profile)
+    //         .execute();
+    // } else if (!existing) {
+    //     await db
+    //         .insertInto('hiscore_large')
+    //         .values({
+    //             account_id: account.id,
+    //             profile,
+    //             type: 0,
+    //             level: totalLevel,
+    //             value: totalXp
+    //         })
+    //         .execute();
+    // }
+
+    // for (let stat = 0; stat < player.stats.length; stat++) {
+    //     if (!PlayerStatEnabled[stat]) {
+    //         continue;
+    //     }
+
+    //     if (player.baseLevels[stat] >= 15) {
+    //         const hiscoreType = stat + 1;
+
+    //         // todo: can we upsert in kysely?
+    //         const existing = await db.selectFrom('hiscore').select('type').select('value').where('account_id', '=', account.id).where('type', '=', hiscoreType).where('profile', '=', profile).executeTakeFirst();
+    //         if (existing && existing.value !== player.stats[stat]) {
+    //             update.push({
+    //                 type: hiscoreType,
+    //                 level: player.baseLevels[stat],
+    //                 value: player.stats[stat],
+    //                 date: toDbDate(new Date())
+    //             });
+    //         } else if (!existing) {
+    //             insert.push({
+    //                 account_id: account.id,
+    //                 profile,
+    //                 type: hiscoreType,
+    //                 level: player.baseLevels[stat],
+    //                 value: player.stats[stat]
+    //             });
+    //         }
+    //     }
+    // }
+
+    // if (insert.length > 0) {
+    //     await db.insertInto('hiscore').values(insert).execute();
+    // }
+
+    // // todo: batch update query?
+    // for (let i = 0; i < update.length; i++) {
+    //     await db.updateTable('hiscore').set(update[i]).where('account_id', '=', account.id).where('type', '=', update[i].type).where('profile', '=', profile).execute();
+    // }
 }
 
 export default class LoginServer {
     private server: WebSocketServer;
     private loginRequests: Set<string> = new Set();
 
-    rejectLoginForSafety(s: WebSocket, replyTo: number) {
+    private rejectLoginForSafety(s: WebSocket, replyTo: number) {
         // Send opcode 7 ('Please try again') if something has gone wrong
         // during login attempt, which may be resolved by simply retrying.
         s.send(
@@ -121,7 +239,7 @@ export default class LoginServer {
         );
     }
 
-    async wouldResetSaveFile(newSaveBytes: Buffer, profile: string, username: string) {
+    private async wouldResetSaveFile(newSaveBytes: Buffer, profile: string, username: string) {
         // check whether `save`, if saved to disk, would have reset `username`'s progress.
         // it does this by checking whether the player's tick count has gone backwards.
         if (!fs.existsSync(`data/players/${profile}/${username}.sav`)) {
@@ -156,15 +274,29 @@ export default class LoginServer {
                     const { type, nodeId, nodeTime, profile } = msg;
 
                     if (type === 'world_startup') {
-                        await db
-                            .updateTable('account_login')
-                            .set({
-                                logged_in: 0,
-                                login_time: null
-                            })
-                            .where('logged_in', '=', nodeId)
-                            .where('profile', '=', profile)
-                            .execute();
+                        const em = dbService.fork();
+
+                        await em.nativeUpdate(
+                            CharacterLogin,
+                            {
+                                profile,
+                                loggedIn: nodeId
+                            },
+                            {
+                                loggedIn: 0,
+                                loginTime: null
+                            }
+                        );
+
+                        // await db
+                        //     .updateTable('account_login')
+                        //     .set({
+                        //         logged_in: 0,
+                        //         login_time: null
+                        //     })
+                        //     .where('logged_in', '=', nodeId)
+                        //     .where('profile', '=', profile)
+                        //     .execute();
                     } else if (type === 'player_login') {
                         const { nodeMembers, replyTo, username, password, uid, socket, remoteAddress, reconnecting, hasSave } = msg;
                         const safeName = toSafeName(username);
@@ -180,8 +312,13 @@ export default class LoginServer {
                         }
                         this.loginRequests.add(safeName);
 
+                        const em = dbService.fork();
+
                         try {
-                            const ipBan = await db.selectFrom('ipban').selectAll().where('ip', '=', remoteAddress).executeTakeFirst();
+                            const ipBan = await em.findOne(IpBan, {
+                                ip: remoteAddress
+                            });
+                            // const ipBan = await db.selectFrom('ipban').selectAll().where('ip', '=', remoteAddress).executeTakeFirst();
 
                             if (ipBan) {
                                 s.send(
@@ -193,38 +330,67 @@ export default class LoginServer {
                                 return;
                             }
 
-                            let account = await db
-                                .selectFrom('account')
-                                .leftJoin('account_login', join => join.onRef('account_id', '=', 'id').on('profile', '=', profile))
-                                .where('username', '=', username)
-                                .selectAll()
-                                .executeTakeFirst();
+                            let character = await em.findOne(
+                                Character,
+                                {
+                                    username
+                                },
+                                {
+                                    populate: ['clogin'],
+                                    populateWhere: {
+                                        clogin: { profile }
+                                    }
+                                }
+                            );
 
-                            if (!Environment.website.registration && !account) {
+                            // let account = await db
+                            //     .selectFrom('account')
+                            //     .leftJoin('account_login', join => join.onRef('account_id', '=', 'id').on('profile', '=', profile))
+                            //     .where('username', '=', username)
+                            //     .selectAll()
+                            //     .executeTakeFirst();
+
+                            if (!Environment.website.registration && !character) {
                                 // register the user automatically
-                                const insertResult = await db
-                                    .insertInto('account')
-                                    .values({
-                                        username,
-                                        password: bcrypt.hashSync(password.toLowerCase(), 10),
-                                        registration_ip: remoteAddress,
-                                        registration_date: toDbDate(new Date())
-                                    })
-                                    .executeTakeFirst();
 
-                                if (typeof insertResult.insertId === 'undefined') {
+                                character = em.create(Character, {
+                                    username,
+                                    password: bcrypt.hashSync(password.toLowerCase(), 10),
+                                    registrationIp: remoteAddress,
+                                    registrationDate: new Date(),
+                                    postCount: 0,
+                                    staffmodlevel: 0
+                                });
+
+                                await em.flush();
+
+                                if (!character.id) {
                                     return;
                                 }
 
-                                account = await db
-                                    .selectFrom('account')
-                                    .leftJoin('account_login', join => join.onRef('account_id', '=', 'id').on('profile', '=', profile))
-                                    .where('username', '=', username)
-                                    .selectAll()
-                                    .executeTakeFirst();
+                                // const insertResult = await db
+                                //     .insertInto('account')
+                                //     .values({
+                                //         username,
+                                //         password: bcrypt.hashSync(password.toLowerCase(), 10),
+                                //         registration_ip: remoteAddress,
+                                //         registration_date: toDbDate(new Date())
+                                //     })
+                                //     .executeTakeFirst();
+
+                                // if (typeof insertResult.insertId === 'undefined') {
+                                //     return;
+                                // }
+
+                                // account = await db
+                                //     .selectFrom('account')
+                                //     .leftJoin('account_login', join => join.onRef('account_id', '=', 'id').on('profile', '=', profile))
+                                //     .where('username', '=', username)
+                                //     .selectAll()
+                                //     .executeTakeFirst();
                             }
 
-                            if (!account || !(await bcrypt.compare(password.toLowerCase(), account.password))) {
+                            if (!character || !(await bcrypt.compare(password.toLowerCase(), character.password))) {
                                 // invalid username or password
                                 s.send(
                                     JSON.stringify({
@@ -235,7 +401,7 @@ export default class LoginServer {
                                 return;
                             }
 
-                            if (account.banned_until !== null && new Date(account.banned_until) > new Date()) {
+                            if (character.bannedUntil && character.bannedUntil > new Date()) {
                                 // account disabled
                                 s.send(
                                     JSON.stringify({
@@ -246,11 +412,11 @@ export default class LoginServer {
                                 return;
                             }
 
-                            if (nodeMembers && !account.members) {
+                            if (nodeMembers && character.members && character.members > new Date()) {
                                 if (Environment.node.autoSubscribeMembers) {
-                                    // Set members=1 for the account and proceed with login
-                                    await db.updateTable('account').where('id', '=', account.id).set('members', 1).executeTakeFirstOrThrow();
-                                    account.members = 1;
+                                    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+                                    character.members = expiresAt;
+                                    await em.flush();
                                 } else {
                                     s.send(
                                         JSON.stringify({
@@ -262,36 +428,48 @@ export default class LoginServer {
                                 }
                             }
 
-                            if (reconnecting && account.logged_in === nodeId) {
-                                await db
-                                    .insertInto('session')
-                                    .values({
-                                        uuid: socket,
-                                        account_id: account.id,
-                                        profile,
-                                        world: nodeId,
-                                        timestamp: toDbDate(nodeTime),
-                                        uid,
-                                        ip: remoteAddress
-                                    })
-                                    .execute();
+                            if (reconnecting && character.clogin?.loggedIn === nodeId) {
+                                em.create(Session, {
+                                    uuid: socket,
+                                    character,
+                                    profile,
+                                    world: nodeId,
+                                    timestamp: new Date(nodeTime),
+                                    uid,
+                                    ip: remoteAddress
+                                });
+
+                                await em.flush();
+
+                                // await db
+                                //     .insertInto('session')
+                                //     .values({
+                                //         uuid: socket,
+                                //         account_id: account.id,
+                                //         profile,
+                                //         world: nodeId,
+                                //         timestamp: toDbDate(nodeTime),
+                                //         uid,
+                                //         ip: remoteAddress
+                                //     })
+                                //     .execute();
 
                                 if (!hasSave) {
                                     const save = await fsp.readFile(`data/players/${profile}/${username}.sav`);
                                     if (!save || !PlayerLoading.verify(new Packet(save))) {
                                         // Extreme safety check for savefile existing but having bad data on read:
-                                        console.error('on reconnect, account_id %s had invalid save data on disk', account.id);
+                                        console.error('on reconnect, account_id %s had invalid save data on disk', character.id);
                                         this.rejectLoginForSafety(s, replyTo);
                                     }
                                     s.send(
                                         JSON.stringify({
                                             replyTo,
                                             response: 2,
-                                            account_id: account.id,
-                                            staffmodlevel: account.staffmodlevel,
-                                            muted_until: account.muted_until,
+                                            account_id: character.id,
+                                            staffmodlevel: character.staffmodlevel,
+                                            muted_until: character.mutedUntil,
                                             save: save.toString('base64'),
-                                            members: account.members,
+                                            members: character.members && character.members > new Date(),
                                             messageCount: 0
                                         })
                                     );
@@ -300,16 +478,16 @@ export default class LoginServer {
                                         JSON.stringify({
                                             replyTo,
                                             response: 2,
-                                            account_id: account.id,
-                                            staffmodlevel: account.staffmodlevel,
-                                            muted_until: account.muted_until,
-                                            members: account.members,
+                                            account_id: character.id,
+                                            staffmodlevel: character.staffmodlevel,
+                                            muted_until: character.mutedUntil,
+                                            members: character.members && character.members > new Date(),
                                             messageCount: 0
                                         })
                                     );
                                 }
                                 return;
-                            } else if (account.logged_in !== null && account.logged_in !== 0) {
+                            } else if (character.clogin !== undefined && character.clogin.loggedIn !== 0) {
                                 // already logged in elsewhere
                                 s.send(
                                     JSON.stringify({
@@ -318,8 +496,8 @@ export default class LoginServer {
                                     })
                                 );
                                 return;
-                            } else if (account.staffmodlevel < 2 && account.logged_out !== 0 && account.logged_out !== nodeId && account.logout_time !== null) {
-                                const remaining = new Date(account.logout_time).getTime() - new Date(Date.now() - Environment.node.hopTime).getTime();
+                            } else if (character.staffmodlevel < 2 && character.clogin && character.clogin.loggedOut !== 0 && character.clogin.loggedOut !== nodeId && character.clogin.logoutTime && character.clogin.logoutTime !== null) {
+                                const remaining = character.clogin!.logoutTime.getTime() - new Date(Date.now() - Environment.node.hopTime).getTime();
                                 if (remaining > 0) {
                                     // rate limited (hop timer)
                                     s.send(
@@ -333,24 +511,36 @@ export default class LoginServer {
                                 }
                             }
 
-                            await db
-                                .insertInto('session')
-                                .values({
-                                    uuid: socket,
-                                    account_id: account.id,
-                                    profile,
-                                    world: nodeId,
-                                    timestamp: toDbDate(nodeTime),
-                                    uid,
-                                    ip: remoteAddress
-                                })
-                                .execute();
+                            em.create(Session, {
+                                uuid: socket,
+                                character,
+                                profile,
+                                world: nodeId,
+                                timestamp: new Date(nodeTime),
+                                uid,
+                                ip: remoteAddress
+                            });
+
+                            await em.flush();
+
+                            // await db
+                            //     .insertInto('session')
+                            //     .values({
+                            //         uuid: socket,
+                            //         account_id: account.id,
+                            //         profile,
+                            //         world: nodeId,
+                            //         timestamp: toDbDate(nodeTime),
+                            //         uid,
+                            //         ip: remoteAddress
+                            //     })
+                            //     .execute();
 
                             if (!fs.existsSync(`data/players/${profile}/${username}.sav`)) {
                                 // not an error - never logged in before
                                 // ^ Only not an error if the user has never logged in before:
-                                if (account.logout_time !== null) {
-                                    console.error('on login, account_id %s had no save data on disk!', account.id);
+                                if (character.clogin && character.clogin.logoutTime !== null) {
+                                    console.error('on login, account_id %s had no save data on disk!', character.id);
                                     this.rejectLoginForSafety(s, replyTo);
                                     return;
                                 } else {
@@ -358,9 +548,9 @@ export default class LoginServer {
                                         JSON.stringify({
                                             replyTo,
                                             response: 4,
-                                            account_id: account.id,
-                                            staffmodlevel: account.staffmodlevel,
-                                            muted_until: account.muted_until,
+                                            account_id: character.id,
+                                            staffmodlevel: character.staffmodlevel,
+                                            muted_until: character.mutedUntil,
                                             messageCount: 0
                                         })
                                     );
@@ -369,7 +559,7 @@ export default class LoginServer {
                                 const save = await fsp.readFile(`data/players/${profile}/${username}.sav`);
                                 // Extreme safety check for savefile existing but having bad data on read:
                                 if (!save || !PlayerLoading.verify(new Packet(save))) {
-                                    console.error('on login, account_id %s had invalid save data on disk!', account.id);
+                                    console.error('on login, account_id %s had invalid save data on disk!', character.id);
                                     this.rejectLoginForSafety(s, replyTo);
                                     return;
                                 }
@@ -377,37 +567,58 @@ export default class LoginServer {
                                     JSON.stringify({
                                         replyTo,
                                         response: 0,
-                                        account_id: account.id,
-                                        staffmodlevel: account.staffmodlevel,
+                                        account_id: character.id,
+                                        staffmodlevel: character.staffmodlevel,
                                         save: save.toString('base64'),
-                                        muted_until: account.muted_until,
-                                        members: account.members,
+                                        muted_until: character.mutedUntil,
+                                        members: character.members && character.members > new Date(),
                                         messageCount: 0
                                     })
                                 );
                             }
 
                             // Login is valid - update account table
-                            if (account.account_id) {
-                                await db
-                                    .updateTable('account_login')
-                                    .set({
-                                        logged_in: nodeId,
-                                        login_time: toDbDate(new Date())
-                                    })
-                                    .where('account_id', '=', account.id)
-                                    .where('profile', '=', profile)
-                                    .executeTakeFirst();
+                            if (character.clogin) {
+                                await em.nativeUpdate(
+                                    CharacterLogin,
+                                    {
+                                        character,
+                                        profile
+                                    },
+                                    {
+                                        loggedIn: nodeId,
+                                        loginTime: new Date()
+                                    }
+                                );
+
+                                // await db
+                                //     .updateTable('account_login')
+                                //     .set({
+                                //         logged_in: nodeId,
+                                //         login_time: toDbDate(new Date())
+                                //     })
+                                //     .where('account_id', '=', account.id)
+                                //     .where('profile', '=', profile)
+                                //     .executeTakeFirst();
                             } else {
-                                await db
-                                    .insertInto('account_login')
-                                    .values({
-                                        account_id: account.id,
-                                        profile: profile,
-                                        logged_in: nodeId,
-                                        login_time: toDbDate(new Date())
-                                    })
-                                    .executeTakeFirst();
+                                em.create(CharacterLogin, {
+                                    character,
+                                    profile,
+                                    loggedIn: nodeId,
+                                    loginTime: new Date(),
+                                    loggedOut: 0
+                                });
+
+                                await em.flush();
+                                // await db
+                                //     .insertInto('account_login')
+                                //     .values({
+                                //         account_id: account.id,
+                                //         profile: profile,
+                                //         logged_in: nodeId,
+                                //         login_time: toDbDate(new Date())
+                                //     })
+                                //     .executeTakeFirst();
                             }
                         } finally {
                             this.loginRequests.delete(safeName);
@@ -426,25 +637,53 @@ export default class LoginServer {
                             console.error(username, 'Invalid save file');
                         }
 
-                        const account = await db
-                            .selectFrom('account')
-                            .leftJoin('account_login', join => join.onRef('account_id', '=', 'id').on('profile', '=', profile))
-                            .where('username', '=', username)
-                            .selectAll()
-                            .executeTakeFirst();
+                        const em = dbService.fork();
 
-                        if (account?.account_id) {
-                            await db
-                                .updateTable('account_login')
-                                .set({
-                                    logged_in: 0,
-                                    login_time: null,
-                                    logged_out: nodeId,
-                                    logout_time: toDbDate(new Date())
-                                })
-                                .where('account_id', '=', account.id)
-                                .where('profile', '=', profile)
-                                .executeTakeFirst();
+                        const character = await em.findOne(
+                            Character,
+                            {
+                                username
+                            },
+                            {
+                                populate: ['clogin'],
+                                populateWhere: {
+                                    clogin: { profile }
+                                }
+                            }
+                        );
+
+                        // const account = await db
+                        //     .selectFrom('account')
+                        //     .leftJoin('account_login', join => join.onRef('account_id', '=', 'id').on('profile', '=', profile))
+                        //     .where('username', '=', username)
+                        //     .selectAll()
+                        //     .executeTakeFirst();
+
+                        if (character?.clogin) {
+                            await em.nativeUpdate(
+                                CharacterLogin,
+                                {
+                                    character,
+                                    profile
+                                },
+                                {
+                                    loggedIn: 0,
+                                    loginTime: null,
+                                    loggedOut: nodeId,
+                                    logoutTime: new Date()
+                                }
+                            );
+                            // await db
+                            //     .updateTable('account_login')
+                            //     .set({
+                            //         logged_in: 0,
+                            //         login_time: null,
+                            //         logged_out: nodeId,
+                            //         logout_time: toDbDate(new Date())
+                            //     })
+                            //     .where('account_id', '=', account.id)
+                            //     .where('profile', '=', profile)
+                            //     .executeTakeFirst();
                         }
 
                         s.send(
@@ -454,7 +693,7 @@ export default class LoginServer {
                             })
                         );
 
-                        await updateHiscores(account, PlayerLoading.load(username, new Packet(raw), null), profile);
+                        await updateHiscores(character, PlayerLoading.load(username, new Packet(raw), null), profile);
                     } else if (type === 'player_autosave') {
                         const { username, save } = msg;
 
@@ -471,48 +710,98 @@ export default class LoginServer {
                     } else if (type === 'player_force_logout') {
                         const { username } = msg;
 
-                        const account = await db
-                            .selectFrom('account')
-                            .leftJoin('account_login', join => join.onRef('account_id', '=', 'id').on('profile', '=', profile))
-                            .where('username', '=', username)
-                            .selectAll()
-                            .executeTakeFirst();
+                        const em = dbService.fork();
 
-                        if (account?.account_id) {
-                            await db
-                                .updateTable('account_login')
-                                .set({
-                                    logged_in: 0,
-                                    login_time: null
-                                })
-                                .where('account_id', '=', account.id)
-                                .where('profile', '=', profile)
-                                .executeTakeFirst();
+                        const character = await em.findOne(
+                            Character,
+                            {
+                                username
+                            },
+                            {
+                                populate: ['clogin'],
+                                populateWhere: {
+                                    clogin: { profile }
+                                }
+                            }
+                        );
+
+                        // const account = await db
+                        //     .selectFrom('account')
+                        //     .leftJoin('account_login', join => join.onRef('account_id', '=', 'id').on('profile', '=', profile))
+                        //     .where('username', '=', username)
+                        //     .selectAll()
+                        //     .executeTakeFirst();
+
+                        if (character?.clogin) {
+                            await em.nativeUpdate(
+                                CharacterLogin,
+                                {
+                                    character,
+                                    profile
+                                },
+                                {
+                                    loggedIn: 0,
+                                    loginTime: null
+                                }
+                            );
+                            // await db
+                            //     .updateTable('account_login')
+                            //     .set({
+                            //         logged_in: 0,
+                            //         login_time: null
+                            //     })
+                            //     .where('account_id', '=', account.id)
+                            //     .where('profile', '=', profile)
+                            //     .executeTakeFirst();
                         }
                     } else if (type === 'player_ban') {
                         const { _staff, username, until } = msg;
 
                         // todo: audit log
 
-                        await db
-                            .updateTable('account')
-                            .set({
-                                banned_until: toDbDate(until)
-                            })
-                            .where('username', '=', username)
-                            .executeTakeFirst();
+                        const em = dbService.fork();
+
+                        await em.nativeUpdate(
+                            Character,
+                            {
+                                username
+                            },
+                            {
+                                bannedUntil: new Date(until)
+                            }
+                        );
+
+                        // await db
+                        //     .updateTable('account')
+                        //     .set({
+                        //         banned_until: toDbDate(until)
+                        //     })
+                        //     .where('username', '=', username)
+                        //     .executeTakeFirst();
                     } else if (type === 'player_mute') {
                         const { _staff, username, until } = msg;
 
                         // todo: audit log
 
-                        await db
-                            .updateTable('account')
-                            .set({
-                                muted_until: toDbDate(until)
-                            })
-                            .where('username', '=', username)
-                            .executeTakeFirst();
+                        const em = dbService.fork();
+
+                        await em.nativeUpdate(
+                            Character,
+                            {
+                                username
+                            },
+                            {
+                                mutedUntil: new Date(until)
+                            }
+                        );
+
+                        // await db
+                        //     .updateTable('account')
+                        //     .set({
+                        //         muted_until: toDbDate(until)
+                        //     })
+                        //     .where('username', '=', username)
+                        //     .executeTakeFirst();
                     }
                 } catch (err) {
                     console.error(err);
@@ -522,5 +811,9 @@ export default class LoginServer {
             s.on('close', () => {});
             s.on('error', () => {});
         });
+    }
+
+    async start() {
+        await dbService.init();
     }
 }

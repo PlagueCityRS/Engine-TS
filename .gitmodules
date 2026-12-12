@@ -1,0 +1,6 @@
+[submodule "src/db/schema"]
+	path = src/db/schema
+	url = https://github.com/PlagueCityRS/PC-Schema
+	branch = main
+	update = checkout
+    ignore = all

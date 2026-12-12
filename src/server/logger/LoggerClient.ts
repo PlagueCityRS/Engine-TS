@@ -40,7 +40,7 @@ export default class LoggerClient extends InternalClient {
         );
     }
 
-    public async report(session_uuid: string, coord: number, offender: string, reason: number) {
+    public async report(username: string, session_uuid: string, coord: number, offender: string, reason: number, moderatorMute: boolean) {
         await this.connect();
 
         if (!this.ws || !this.wsr || !this.wsr.checkIfWsLive()) {
@@ -52,11 +52,13 @@ export default class LoggerClient extends InternalClient {
                 type: 'report',
                 world: Environment.node.id,
                 profile: Environment.node.profile,
+                username,
                 session_uuid,
                 timestamp: Date.now(),
                 coord,
                 offender,
-                reason
+                reason,
+                moderatorMute
             })
         );
     }
