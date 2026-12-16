@@ -8,10 +8,10 @@ import Packet from '#/io/Packet.js';
 import Environment from '#/util/Environment.js';
 import { printDebug, printWarning } from '#/util/Logger.js';
 
-import { PackFile } from '#tools/pack/PackFileBase.js';
-import { listFilesExt } from '#tools/pack/Parse.js';
+import IdPack from '#tools/pack/core/IdPack.js';
+import { listFilesExt } from '#tools/pack/core/Text.js';
 
-export const ModelPack = new PackFile('model');
+export const ModelPack = new IdPack('model', `${Environment.build.srcDir}/pack`).load();
 
 const cache = new FileStream('data/unpack');
 
@@ -35,7 +35,7 @@ if (modelIndex) {
 const modelCount = cache.count(1);
 console.log(`Extracting ${modelCount} models`);
 
-for (let id = 0; id < modelCount && id < models.length; id++) {
+for (let id = 0; id <= models.length; id++) {
     if (!ModelPack.getById(id)) {
         ModelPack.register(id, `model_${id}`);
     }

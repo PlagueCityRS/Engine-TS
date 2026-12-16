@@ -4,26 +4,25 @@ import FileStream from '#/io/FileStream.js';
 import Jagfile from '#/io/Jagfile.js';
 import Packet from '#/io/Packet.js';
 import { printFatalError, printInfo } from '#/util/Logger.js';
-import { AnimPack, FloPack, IdkPack, LocPack, ModelPack, NpcPack, ObjPack, SeqPack, SpotAnimPack, TexturePack, VarbitPack, VarpPack } from '#tools/pack/PackFile.js';
 
 import { ConfigIdx } from './Common.js';
-import { unpackSeqConfig } from './SeqConfig.js';
+import { AnimPack, ObjPack, SeqPack, unpackSeqConfig } from './SeqConfig.js';
 import Environment from '#/util/Environment.js';
-import { unpackNpcConfig } from './NpcConfig.js';
-import { LocModels, LocShapeSuffix, unpackLocConfig, unpackLocModels } from './LocConfig.js';
+import { NpcPack, unpackNpcConfig } from './NpcConfig.js';
+import { LocModels, LocPack, LocShapeSuffix, unpackLocConfig, unpackLocModels } from './LocConfig.js';
 import { unpackObjConfig } from './ObjConfig.js';
-import { unpackIdkConfig } from './IdkConfig.js';
-import { unpackFloConfig } from './FloConfig.js';
-import { unpackVarpConfig } from './VarpConfig.js';
-import { unpackSpotAnimConfig } from './SpotAnimConfig.js';
+import { IdkPack, ModelPack, unpackIdkConfig } from './IdkConfig.js';
+import { FloPack, TexturePack, unpackFloConfig } from './FloConfig.js';
+import { VarpPack, unpackVarpConfig } from './VarpConfig.js';
+import { SpotAnimPack, unpackSpotAnimConfig } from './SpotAnimConfig.js';
 import Model from '#/cache/graphics/Model.js';
-import { listFilesExt } from '#tools/pack/Parse.js';
-import { unpackVarbitConfig } from '#tools/unpack/config/VarbitConfig.js';
+import { listFilesExt } from '#tools/pack/core/Text.js';
+import { VarbitPack, unpackVarbitConfig } from '#tools/unpack/config/VarbitConfig.js';
 
 function loadPackFiles() {
     for (const pack of [AnimPack, FloPack, IdkPack, LocPack, ModelPack, NpcPack, ObjPack, SeqPack, SpotAnimPack, TexturePack, VarpPack, VarbitPack]) {
         pack.clear();
-        pack.load(`${Environment.build.srcDir}/pack/${pack.type}.pack`);
+        pack.load();
     }
 }
 
@@ -110,7 +109,7 @@ function reorderUnpacked(config: string[], settings: { moveName: boolean; moveDe
             model.push(line);
         } else if (settings.moveRecol && (line.startsWith('recol') || line.startsWith('retex'))) {
             recol.push(line);
-        } else if (!line.startsWith('hasalpha=')) {
+        } else {
             others.push(line);
         }
     }
@@ -209,8 +208,13 @@ function unpackConfig(revision: string, type: string, unpack: UnpackConfigImpl, 
 
 type UnpackModelImpl = (source: ConfigIdx, id: number) => number[] | LocModels;
 
-function unpackModelNames(type: string, unpack: UnpackModelImpl, config: Jagfile) {
+function unpackModelNames(type: string, unpack: UnpackModelImpl, config: Jagfile, config2?: Jagfile, modelRenameOffset?: number) {
     const sourceIdx = readConfigIdx(config.read(type + '.idx'), config.read(type + '.dat'));
+
+    let compareIdx;
+    if (config2 && config2.has(type + '.dat')) {
+        compareIdx = readConfigIdx(config2.read(type + '.idx'), config2.read(type + '.dat'));
+    }
 
     const locs: LocModels[] = [];
     for (let id = 0; id < sourceIdx.size; id++) {
@@ -234,7 +238,11 @@ function unpackModelNames(type: string, unpack: UnpackModelImpl, config: Jagfile
 
     const existingFiles = listFilesExt(`${Environment.build.srcDir}/models`, '.ob2');
 
-    for (let id = 0; id < locs.length; id++) {
+    let start = 0;
+    if (compareIdx) {
+        start = compareIdx.size;
+    }
+    for (let id = start; id < locs.length; id++) {
         const config = locs[id];
         let debugname = LocPack.getById(id);
 
@@ -248,6 +256,10 @@ function unpackModelNames(type: string, unpack: UnpackModelImpl, config: Jagfile
         for (const info of config.models) {
             const { model, shape } = info;
             if (shape === LocShapeSuffix._8 && seenAsNonCentrepiece[model]) {
+                continue;
+            }
+
+            if (model < modelRenameOffset!) {
                 continue;
             }
 
@@ -274,6 +286,10 @@ function unpackModelNames(type: string, unpack: UnpackModelImpl, config: Jagfile
         for (const info of config.ldModels) {
             const { model, shape } = info;
             if (shape === LocShapeSuffix._8 && seenAsNonCentrepiece[model]) {
+                continue;
+            }
+
+            if (model < modelRenameOffset!) {
                 continue;
             }
 
@@ -364,7 +380,7 @@ function unpackConfigs(revision: string) {
         fs.mkdirSync(`${Environment.build.srcDir}/models/npc`, { recursive: true });
     }
 
-    unpackModelNames('loc', unpackLocModels, config);
+    unpackModelNames('loc', unpackLocModels, config, config2, modelRenameOffset);
 
     unpackConfig(revision, 'loc', unpackLocConfig, config, config2, modelRenameOffset);
     unpackConfig(revision, 'obj', unpackObjConfig, config, config2, modelRenameOffset);

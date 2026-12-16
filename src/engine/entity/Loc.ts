@@ -3,6 +3,7 @@ import { locShapeLayer } from '#/engine/routefinder/index.js';
 import { EntityLifeCycle } from '#/engine/entity/EntityLifeCycle.js';
 import NonPathingEntity from '#/engine/entity/NonPathingEntity.js';
 import World from '#/engine/World.js';
+import { printError } from '#/util/Logger.js';
 
 export default class Loc extends NonPathingEntity {
     // constructor properties
@@ -55,6 +56,10 @@ export default class Loc extends NonPathingEntity {
         return (this.baseInfo >> 21) & 0x3;
     }
 
+    get type2(): number {
+        return this.baseInfo & 0x3fff;
+    }
+
     change(type: number, shape: number, angle: number) {
         this.currentInfo = this.packInfo(type, shape, angle);
     }
@@ -75,12 +80,12 @@ export default class Loc extends NonPathingEntity {
                 World.addLoc(this, 0);
             } else {
                 // Fail safe in case no conditions are met (should never happen)
-                console.error(`Loc is tracked but there is no event. Type: ${this.type}, Coords: ${this.x}, ${this.z}`);
+                printError(`Loc is tracked but there is no event. Type: ${this.type}, Coords: ${this.x}, ${this.z}`);
                 this.setLifeCycle(-1);
             }
         } else if (this.lifecycleTick < 0) {
             // Fail safe in case this is tracked but isn't supposed to be
-            console.error(`Loc is tracked but has a negative lifecycle tick. Type: ${this.type}, Coords: ${this.x}, ${this.z}`);
+            printError(`Loc is tracked but has a negative lifecycle tick. Type: ${this.type}, Coords: ${this.x}, ${this.z}`);
             this.setLifeCycle(-1);
         }
     }
