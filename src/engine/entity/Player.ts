@@ -223,7 +223,7 @@ export default class Player extends PathingEntity {
             const varp = VarPlayerType.get(id);
             if (varp.scope === VarPlayerType.SCOPE_PERM && this.vars[id] !== 0) {
                 sav.p2(id);
-                sav.pVarInt(this.vars[id]);
+                sav.pvarint(this.vars[id]);
             }
         }
 
@@ -841,17 +841,17 @@ export default class Player extends PathingEntity {
             this.protect = false;
         }
 
-        if (this.modalState === ModalState.NONE) {
-            return;
-        }
-
-        this.modalState = ModalState.NONE;
-
         // close any input dialogue suspended scripts.
         if (this.activeScript?.execution === ScriptState.COUNTDIALOG || this.activeScript?.execution === ScriptState.PAUSEBUTTON) {
             this.activeScript = null;
             this.resumeButtons = [];
         }
+
+        if (this.modalState === ModalState.NONE) {
+            return;
+        }
+
+        this.modalState = ModalState.NONE;
 
         // close any main viewport interface
         if (this.modalMain !== -1) {

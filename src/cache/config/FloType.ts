@@ -94,7 +94,7 @@ export default class FloType extends ConfigType {
         } else if (code === 5) {
             this.occlude = false;
         } else if (code === 6) {
-            this.debugname = dat.gjstr();
+            this.debugname = dat.gstr();
         } else if (code === 7) {
             this.mapcolour = dat.g3();
         } else {

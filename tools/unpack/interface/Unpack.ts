@@ -5,33 +5,21 @@ import Jagfile from '#/io/Jagfile.js';
 import Packet from '#/io/Packet.js';
 import Environment from '#/util/Environment.js';
 import { printFatalError, printWarning } from '#/util/Logger.js';
-import { listFilesExt } from '#tools/pack/Parse.js';
-import { InterfacePack, ModelPack, ObjPack, SeqPack, VarbitPack, VarpPack } from '#tools/pack/PackFile.js';
+import { listFilesExt } from '#tools/pack/core/Text.js';
+import IdPack from '#tools/pack/core/IdPack.js';
 
-function renameModel(id: number) {
-    const existingFiles = listFilesExt(`${Environment.build.srcDir}/models`, '.ob2');
+const InterfacePack = new IdPack('interface', `${Environment.build.srcDir}/pack`).load();
+const ModelPack = new IdPack('model', `${Environment.build.srcDir}/pack`).load();
+const ObjPack = new IdPack('obj', `${Environment.build.srcDir}/pack`).load();
+const SeqPack = new IdPack('seq', `${Environment.build.srcDir}/pack`).load();
+const VarbitPack = new IdPack('varbit', `${Environment.build.srcDir}/pack`).load();
+const VarpPack = new IdPack('varp', `${Environment.build.srcDir}/pack`).load();
 
-    let model = ModelPack.getById(id);
-    if (model.startsWith('model_')) {
-        let name = 'com_i1';
-        let i = 2;
-        while (ModelPack.getByName(name) !== -1) {
-            name = `com_i${i}`;
-            i++;
-        }
-
-        const filePath = existingFiles.find(x => x.endsWith(`/${model}.ob2`));
-        if (filePath) {
-            fs.renameSync(filePath, `${Environment.build.srcDir}/models/com/${name}.ob2`);
-        } else {
-            console.error('Model not found on filesystem', 'com', model);
-        }
-
-        model = name;
-        ModelPack.register(id, model);
+function loadPackFiles() {
+    for (const pack of [InterfacePack, ModelPack, ObjPack, SeqPack, VarbitPack, VarpPack]) {
+        pack.clear();
+        pack.load();
     }
-
-    return model;
 }
 
 const enum ComponentType {
@@ -156,8 +144,8 @@ class IfType {
 
                 for (let i: number = 0; i < childCount; i++) {
                     com.childId[i] = dat.g2();
-                    com.childX[i] = dat.g2s();
-                    com.childY[i] = dat.g2s();
+                    com.childX[i] = dat.g2b();
+                    com.childY[i] = dat.g2b();
                 }
             }
 
@@ -179,15 +167,15 @@ class IfType {
 
                 for (let i: number = 0; i < 20; i++) {
                     if (dat.gbool()) {
-                        com.invSlotOffsetX[i] = dat.g2s();
-                        com.invSlotOffsetY[i] = dat.g2s();
-                        com.invSlotSprite[i] = dat.gjstr();
+                        com.invSlotOffsetX[i] = dat.g2b();
+                        com.invSlotOffsetY[i] = dat.g2b();
+                        com.invSlotSprite[i] = dat.gstr();
                     }
                 }
 
                 com.iops = new Array(5);
                 for (let i: number = 0; i < 5; i++) {
-                    const iop: string = dat.gjstr();
+                    const iop: string = dat.gstr();
                     com.iops[i] = iop;
 
                     if (iop.length === 0) {
@@ -207,8 +195,8 @@ class IfType {
             }
 
             if (com.comType === ComponentType.TYPE_TEXT) {
-                com.text = dat.gjstr();
-                com.activeText = dat.gjstr();
+                com.text = dat.gstr();
+                com.activeText = dat.gstr();
             }
 
             if (com.comType === ComponentType.TYPE_UNUSED || com.comType === ComponentType.TYPE_RECT || com.comType === ComponentType.TYPE_TEXT) {
@@ -222,8 +210,8 @@ class IfType {
             }
 
             if (com.comType === ComponentType.TYPE_GRAPHIC) {
-                com.graphic = dat.gjstr();
-                com.activeGraphic = dat.gjstr();
+                com.graphic = dat.gstr();
+                com.activeGraphic = dat.gstr();
             }
 
             if (com.comType === ComponentType.TYPE_MODEL) {
@@ -262,13 +250,13 @@ class IfType {
 
                 com.shadowed = dat.gbool();
                 com.colour = dat.g4s();
-                com.marginX = dat.g2s();
-                com.marginY = dat.g2s();
+                com.marginX = dat.g2b();
+                com.marginY = dat.g2b();
                 com.interactable = dat.gbool();
 
                 com.iops = new Array(5);
                 for (let i: number = 0; i < 5; i++) {
-                    const iop: string = dat.gjstr();
+                    const iop: string = dat.gstr();
                     com.iops[i] = iop;
 
                     if (iop.length === 0) {
@@ -278,17 +266,17 @@ class IfType {
             }
 
             if (com.comType === 8) {
-                com.text = dat.gjstr();
+                com.text = dat.gstr();
             }
 
             if (com.buttonType === ButtonType.BUTTON_TARGET || com.comType === ComponentType.TYPE_INV) {
-                com.actionVerb = dat.gjstr();
-                com.action = dat.gjstr();
+                com.actionVerb = dat.gstr();
+                com.action = dat.gstr();
                 com.actionTarget = dat.g2();
             }
 
             if (com.buttonType === ButtonType.BUTTON_OK || com.buttonType === ButtonType.BUTTON_TOGGLE || com.buttonType === ButtonType.BUTTON_SELECT || com.buttonType === ButtonType.BUTTON_CONTINUE) {
-                com.option = dat.gjstr();
+                com.option = dat.gstr();
             }
         }
     }
@@ -357,6 +345,10 @@ class IfType {
             const src = com.export();
 
             const existingFile = existingFiles.find(x => x.endsWith(`/${name}.if`));
+            if (existingFile && fs.readFileSync(existingFile, 'utf-8').split(/\r?\n/, 1)[0] === 'type=overlay') {
+                src.unshift('type=overlay', '');
+            }
+
             const destFile = existingFile ?? `${Environment.build.srcDir}/scripts/interfaces/${name}.if`;
             fs.writeFileSync(destFile, src.join('\n') + '\n');
         }
@@ -716,11 +708,11 @@ class IfType {
 
         if (this.comType === 6) {
             if (this.model) {
-                temp.push(`model=${renameModel(this.model)}`);
+                temp.push(`model=${ModelPack.getById(this.model) || 'model_' + this.model}`);
             }
 
             if (this.activeModel) {
-                temp.push(`activemodel=${renameModel(this.activeModel)}`);
+                temp.push(`activemodel=${ModelPack.getById(this.activeModel) || 'model_' + this.activeModel}`);
             }
 
             if (this.anim !== -1) {
@@ -915,12 +907,8 @@ if (!interfaceData) {
     process.exit(1);
 }
 
-if (!fs.existsSync(`${Environment.build.srcDir}/models/com`)) {
-    fs.mkdirSync(`${Environment.build.srcDir}/models/com`, { recursive: true });
-}
+loadPackFiles();
 
 IfType.unpack(new Jagfile(new Packet(interfaceData)));
 IfType.exportOrder();
 IfType.exportSrc();
-
-ModelPack.save();

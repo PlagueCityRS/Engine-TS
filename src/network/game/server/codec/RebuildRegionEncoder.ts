@@ -13,22 +13,22 @@ export default class RebuildRegionEncoder extends ServerGameMessageEncoder<Rebui
             templateByZone.set(key, packRegionTemplate(template));
         }
 
-        buf.bitStart();
+        buf.gbitstart();
         for (let level = 0; level < 4; level++) {
             for (let zoneX = message.zoneX - 6; zoneX <= message.zoneX + 6; zoneX++) {
                 for (let zoneZ = message.zoneZ - 6; zoneZ <= message.zoneZ + 6; zoneZ++) {
                     const key = (level << 22) | ((zoneX & 0x7ff) << 11) | (zoneZ & 0x7ff);
                     const packed = templateByZone.get(key);
                     if (packed === undefined) {
-                        buf.pBit(1, 0);
+                        buf.pbit(1, 0);
                     } else {
-                        buf.pBit(1, 1);
-                        buf.pBit(26, packed);
+                        buf.pbit(1, 1);
+                        buf.pbit(26, packed);
                     }
                 }
             }
         }
-        buf.bitEnd();
+        buf.gbitend();
 
         buf.p2(message.zoneX);
         buf.p2_alt1(message.zoneZ);

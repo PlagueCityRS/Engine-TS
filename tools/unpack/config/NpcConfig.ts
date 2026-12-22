@@ -4,10 +4,17 @@ import { modelsHaveTexture } from '#/cache/graphics/Model.js';
 import ColorConversion from '#/util/ColorConversion.js';
 import Environment from '#/util/Environment.js';
 import { printWarning } from '#/util/Logger.js';
-import { ModelPack, NpcPack, SeqPack, TexturePack, VarbitPack, VarpPack } from '#tools/pack/PackFile.js';
 
 import { ConfigIdx } from './Common.js';
-import { listFilesExt } from '#tools/pack/Parse.js';
+import { listFilesExt } from '#tools/pack/core/Text.js';
+import IdPack from '#tools/pack/core/IdPack.js';
+import { ModelPack } from './IdkConfig.js';
+import { SeqPack } from './SeqConfig.js';
+import { TexturePack } from './FloConfig.js';
+import { VarbitPack } from './VarbitConfig.js';
+import { VarpPack } from './VarpConfig.js';
+
+export const NpcPack = new IdPack('npc', `${Environment.build.srcDir}/pack`).load();
 
 function renameModel(id: number, name: string) {
     const existingFiles = listFilesExt(`${Environment.build.srcDir}/models`, '.ob2');
@@ -74,10 +81,10 @@ export function unpackNpcConfig(config: ConfigIdx, id: number, compare?: ConfigI
                 }
             }
         } else if (code === 2) {
-            const name = dat.gjstr();
+            const name = dat.gstr();
             def.push(`name=${name}`);
         } else if (code === 3) {
-            const desc = dat.gjstr();
+            const desc = dat.gstr();
             def.push(`desc=${desc}`);
         } else if (code === 12) {
             const size = dat.g1b();
@@ -85,12 +92,12 @@ export function unpackNpcConfig(config: ConfigIdx, id: number, compare?: ConfigI
         } else if (code === 13) {
             const readyanimId = dat.g2();
 
-            const readyanim = SeqPack.getById(readyanimId) || 'seq_ ' + readyanimId;
+            const readyanim = SeqPack.getById(readyanimId) || 'seq_' + readyanimId;
             def.push(`readyanim=${readyanim}`);
         } else if (code === 14) {
             const walkanimId = dat.g2();
 
-            const walkanim = SeqPack.getById(walkanimId) || 'seq_ ' + walkanimId;
+            const walkanim = SeqPack.getById(walkanimId) || 'seq_' + walkanimId;
             def.push(`walkanim=${walkanim}`);
         } else if (code === 17) {
             const walkanimId = dat.g2();
@@ -106,7 +113,7 @@ export function unpackNpcConfig(config: ConfigIdx, id: number, compare?: ConfigI
             def.push(`walkanim=${walkanim},${walkanim_b},${walkanim_l},${walkanim_r}`);
         } else if (code >= 30 && code < 35) {
             const index = code - 30 + 1;
-            const op = dat.gjstr();
+            const op = dat.gstr();
             def.push(`op${index}=${op}`);
         } else if (code === 40) {
             const count = dat.g1();
@@ -166,10 +173,10 @@ export function unpackNpcConfig(config: ConfigIdx, id: number, compare?: ConfigI
             const varp = dat.g2();
 
             if (varbit === 65535) {
-                const name = VarpPack.getById(varp) || 'varp_' + varp;
+                const name = VarpPack.getById(varp) || `varp_${varp}`;
                 def.push(`multivar=${name}`);
             } else {
-                const name = VarbitPack.getById(varbit) || 'varbit_' + varbit;
+                const name = VarbitPack.getById(varbit) || `varbit_${varbit}`;
                 def.push(`multivar=${name}`);
             }
 
@@ -178,7 +185,7 @@ export function unpackNpcConfig(config: ConfigIdx, id: number, compare?: ConfigI
                 const multinpc = dat.g2();
 
                 if (multinpc !== 65535) {
-                    const name = NpcPack.getById(multinpc) || 'npc_' + multinpc;
+                    const name = NpcPack.getById(multinpc) || `npc_${multinpc}`;
                     def.push(`multinpc=${i},${name}`);
                 }
             }

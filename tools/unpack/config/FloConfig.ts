@@ -1,7 +1,11 @@
 import { printWarning } from '#/util/Logger.js';
-import { FloPack, TexturePack } from '#tools/pack/PackFile.js';
 
 import { ConfigIdx } from './Common.js';
+import IdPack from '#tools/pack/core/IdPack.js';
+import Environment from '#/util/Environment.js';
+
+export const FloPack = new IdPack('flo', `${Environment.build.srcDir}/pack`).load();
+export const TexturePack = new IdPack('texture', `${Environment.build.srcDir}/pack`).load();
 
 export function unpackFloConfig(config: ConfigIdx, id: number): string[] {
     const { dat, pos, len } = config;
@@ -30,7 +34,7 @@ export function unpackFloConfig(config: ConfigIdx, id: number): string[] {
         } else if (code === 5) {
             def.push('occlude=no');
         } else if (code === 6) {
-            const _debugname = dat.gjstr();
+            const _debugname = dat.gstr();
 
             // console.log(id + '=' + debugname);
             // def.push(`debugname=${debugname}`);

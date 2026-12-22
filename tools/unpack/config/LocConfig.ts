@@ -1,9 +1,17 @@
 import { modelsHaveTexture } from '#/cache/graphics/Model.js';
 import ColorConversion from '#/util/ColorConversion.js';
 import { printFatalError, printWarning } from '#/util/Logger.js';
-import { LocPack, ModelPack, SeqPack, TexturePack, VarbitPack, VarpPack } from '#tools/pack/PackFile.js';
 
 import { ConfigIdx } from './Common.js';
+import IdPack from '#tools/pack/core/IdPack.js';
+import Environment from '#/util/Environment.js';
+import { ModelPack } from './IdkConfig.js';
+import { SeqPack } from './SeqConfig.js';
+import { TexturePack } from './FloConfig.js';
+import { VarbitPack } from './VarbitConfig.js';
+import { VarpPack } from './VarpConfig.js';
+
+export const LocPack = new IdPack('loc', `${Environment.build.srcDir}/pack`).load();
 
 function renameModel(id: number, shape: number) {
     let model = ModelPack.getById(id);
@@ -28,8 +36,8 @@ export function unpackLocModels(config: ConfigIdx, id: number): LocModels {
 
     const models: LocModelShape[] = [];
     const ldModels: LocModelShape[] = [];
-
     let decodedModels = false;
+
     while (true) {
         const code = dat.g1();
         if (code === 0) {
@@ -44,24 +52,13 @@ export function unpackLocModels(config: ConfigIdx, id: number): LocModels {
                 const model = dat.g2();
                 const shape = dat.g1();
 
-                if (!decodedModels) {
-                    models.push({
-                        model,
-                        shape
-                    });
-                } else {
-                    ldModels.push({
-                        model,
-                        shape
-                    });
-                }
+                (decodedModels ? ldModels : models).push({ model, shape });
             }
-
             decodedModels = true;
         } else if (code === 2) {
-            dat.gjstr();
+            dat.gstr();
         } else if (code === 3) {
-            dat.gjstr();
+            dat.gstr();
         } else if (code === 5) {
             // multiple models for the default shape
             const count = dat.g1();
@@ -70,19 +67,8 @@ export function unpackLocModels(config: ConfigIdx, id: number): LocModels {
                 const model = dat.g2();
                 const shape = LocShapeSuffix._8;
 
-                if (!decodedModels) {
-                    models.push({
-                        model,
-                        shape
-                    });
-                } else {
-                    ldModels.push({
-                        model,
-                        shape
-                    });
-                }
+                (decodedModels ? ldModels : models).push({ model, shape });
             }
-
             decodedModels = true;
         } else if (code === 14) {
             dat.g1();
@@ -111,7 +97,7 @@ export function unpackLocModels(config: ConfigIdx, id: number): LocModels {
         } else if (code === 39) {
             dat.g1b();
         } else if (code >= 30 && code < 35) {
-            dat.gjstr();
+            dat.gstr();
         } else if (code === 40) {
             const count = dat.g1();
 
@@ -136,11 +122,11 @@ export function unpackLocModels(config: ConfigIdx, id: number): LocModels {
         } else if (code === 69) {
             dat.g1();
         } else if (code === 70) {
-            dat.g2s();
+            dat.g2b();
         } else if (code === 71) {
-            dat.g2s();
+            dat.g2b();
         } else if (code === 72) {
-            dat.g2s();
+            dat.g2b();
         } else if (code === 73) {
             // no-op
         } else if (code === 74) {
@@ -195,12 +181,13 @@ export function unpackLocConfig(config: ConfigIdx, id: number): string[] {
     const def: string[] = [];
     def.push(`[${debugname}]`);
 
-    let decodedModels = false;
     let lastCode = 0;
 
     const modelIds: number[] = [];
     const recolSrc: number[] = [];
     const recolDst: number[] = [];
+
+    let decodedModels = false;
 
     while (true) {
         const code = dat.g1();
@@ -221,12 +208,7 @@ export function unpackLocConfig(config: ConfigIdx, id: number): string[] {
 
                 const name = renameModel(modelId, shape);
                 if (lastName !== name) {
-                    if (!decodedModels) {
-                        def.push(`model${written > 1 ? written : ''}=${name}`);
-                    } else {
-                        def.push(`ldmodel${written > 1 ? written : ''}=${name}`);
-                    }
-
+                    def.push(`${decodedModels ? 'ldmodel' : 'model'}${written > 1 ? written : ''}=${name}`);
                     written++;
                     lastName = name;
                 }
@@ -234,10 +216,10 @@ export function unpackLocConfig(config: ConfigIdx, id: number): string[] {
 
             decodedModels = true;
         } else if (code === 2) {
-            const name = dat.gjstr();
+            const name = dat.gstr();
             def.push(`name=${name}`);
         } else if (code === 3) {
-            const desc = dat.gjstr();
+            const desc = dat.gstr();
             def.push(`desc=${desc}`);
         } else if (code === 5) {
             const count = dat.g1();
@@ -245,16 +227,11 @@ export function unpackLocConfig(config: ConfigIdx, id: number): string[] {
             for (let i = 0; i < count; i++) {
                 const index = i + 1;
                 const modelId = dat.g2();
-                const shape = 10;
 
                 modelIds.push(modelId);
 
-                const name = renameModel(modelId, shape);
-                if (!decodedModels) {
-                    def.push(`model${index > 1 ? index : ''}=${name}`);
-                } else {
-                    def.push(`ldmodel${index > 1 ? index : ''}=${name}`);
-                }
+                const name = renameModel(modelId, LocShapeSuffix._8);
+                def.push(`${decodedModels ? 'ldmodel' : 'model'}${index > 1 ? index : ''}=${name}`);
             }
 
             decodedModels = true;
@@ -282,8 +259,6 @@ export function unpackLocConfig(config: ConfigIdx, id: number): string[] {
 
             const seq = SeqPack.getById(seqId) || 'seq_' + seqId;
             def.push(`anim=${seq}`);
-        } else if (code === 25) {
-            def.push('hasalpha=yes');
         } else if (code === 28) {
             const wallwidth = dat.g1();
             def.push(`wallwidth=${wallwidth}`);
@@ -295,7 +270,7 @@ export function unpackLocConfig(config: ConfigIdx, id: number): string[] {
             def.push(`contrast=${contrast}`);
         } else if (code >= 30 && code < 35) {
             const index = code - 30 + 1;
-            const op = dat.gjstr();
+            const op = dat.gstr();
             def.push(`op${index}=${op}`);
         } else if (code === 40) {
             const count = dat.g1();
@@ -339,13 +314,13 @@ export function unpackLocConfig(config: ConfigIdx, id: number): string[] {
 
             def.push(`forceapproach=${forceapproach}`);
         } else if (code === 70) {
-            const offsetx = dat.g2s();
+            const offsetx = dat.g2b();
             def.push(`offsetx=${offsetx}`);
         } else if (code === 71) {
-            const offsety = dat.g2s();
+            const offsety = dat.g2b();
             def.push(`offsety=${offsety}`);
         } else if (code === 72) {
-            const offsetz = dat.g2s();
+            const offsetz = dat.g2b();
             def.push(`offsetz=${offsetz}`);
         } else if (code === 73) {
             def.push('forcedecor=yes');
@@ -359,10 +334,10 @@ export function unpackLocConfig(config: ConfigIdx, id: number): string[] {
             const varp = dat.g2();
 
             if (varbit === 65535) {
-                const name = VarpPack.getById(varp) || 'varp_' + varp;
+                const name = VarpPack.getById(varp) || `varp_${varp}`;
                 def.push(`multivar=${name}`);
             } else {
-                const name = VarbitPack.getById(varbit) || 'varbit_' + varbit;
+                const name = VarbitPack.getById(varbit) || `varbit_${varbit}`;
                 def.push(`multivar=${name}`);
             }
 
@@ -371,8 +346,8 @@ export function unpackLocConfig(config: ConfigIdx, id: number): string[] {
                 const multiloc = dat.g2();
 
                 if (multiloc !== 65535) {
-                    const name = LocPack.getById(multiloc) || 'loc_' + multiloc;
-                    def.push(`multiloc=${i},${name}`);
+                    const loc = LocPack.getById(multiloc) || `loc_${multiloc}`;
+                    def.push(`multiloc=${i},${loc}`);
                 }
             }
         } else {

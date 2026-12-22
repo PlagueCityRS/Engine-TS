@@ -5,6 +5,7 @@ import { ChatModePrivate } from '#/engine/entity/ChatModes.js';
 // import Environment from '#/util/Environment.js';
 import { fromBase37, toBase37 } from '#/util/JString.js';
 import { QueryOrder } from '@mikro-orm/core';
+import { printError } from '#/util/Logger.js';
 
 /**
  * Stores friends data related to players.
@@ -78,7 +79,7 @@ export class FriendServerRepository {
         const newIndex = this.playersByWorld[world].findIndex(p => p === null);
         if (newIndex === -1) {
             // TODO handle this better?
-            console.error(`[Friends]: World ${world} is full`);
+            printError(`[Friends]: World ${world} is full`);
             return false;
         }
 
@@ -335,7 +336,7 @@ export class FriendServerRepository {
         //         value: fromBase37(value37)
         //     });
         // } else {
-        //     console.error('[Friends] Unknown DB_BACKEND');
+        //     printError('[Friends]: Unknown DB_BACKEND');
         //     return;
         // }
 

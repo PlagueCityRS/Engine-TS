@@ -5,7 +5,7 @@ import { FriendServerRepository } from '#/server/friend/FriendServerRepository.j
 import { ChatModePrivate } from '#/engine/entity/ChatModes.js';
 import Environment from '#/util/Environment.js';
 import { fromBase37 } from '#/util/JString.js';
-import { printInfo } from '#/util/Logger.js';
+import { printError, printException, printInfo } from '#/util/Logger.js';
 import { dbService } from '#/db/DatabaseService.js';
 import { Character, PrivateChat, PublicChat } from '#/db/schema/SchemaExports.js';
 import { FriendsClientOpcodes, FriendsServerOpcodes } from '#/server/friend/FriendOpCodes.js';
@@ -54,7 +54,7 @@ export default class FriendServer {
 
                         if (profile === undefined || profile !== this.profile) {
                             socket.close();
-                            console.error(`[Friends]: World ${world} tried to connect with incorrect profile: ${profile}`);
+                            printError(`[Friends]: World ${world} tried to connect with incorrect profile: ${profile}`);
                             return;
                         }
 
@@ -378,10 +378,10 @@ export default class FriendServer {
                             );
                         }
                     } else {
-                        console.error(`[Friend]: Unknown message type=${type}`);
+                        printError(`[Friends]: Unknown message type=${type}`);
                     }
                 } catch (err) {
-                    console.error(err);
+                    printException('[Friends]: Failed to handle message', err);
                 }
             });
 

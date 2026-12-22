@@ -1,6 +1,9 @@
 import FloType from '#/cache/config/FloType.js';
 import Jagfile from '#/io/Jagfile.js';
-import { TexturePack } from '#tools/pack/PackFile.js';
+import IdPack from '#tools/pack/core/IdPack.js';
+import Environment from '#/util/Environment.js';
+
+const TexturePack = new IdPack('texture', `${Environment.build.srcDir}/pack`).load();
 
 FloType.load('data/pack');
 
@@ -25,7 +28,7 @@ console.log('----');
 const labels = worldmap.read('labels.dat')!;
 const labelCount = labels.g2();
 for (let i = 0; i < labelCount; i++) {
-    const text = labels.gjstr();
+    const text = labels.gstr();
     const x = labels.g2();
     const y = labels.g2();
     const font = labels.g1();
